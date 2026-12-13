@@ -461,6 +461,51 @@ test('following a table of contents link saves the new section for resume', asyn
   await expect.poll(() => resumed.evaluate(() => scrollY)).toBe(3000);
 });
 
+test('following a section link before load saves and reopens that section', async ({ popup, context, site }) => {
+  const url = site.chapter + '?illustrated';
+  await save(popup, await context.newPage(), url, 455);
+  site.pauseImage();
+  const opened = context.waitForEvent('page');
+  await popup.getByRole('link', { name: 'Reading' }).click();
+  const resumed = await opened;
+  await site.paused;
+  await resumed.waitForLoadState('domcontentloaded');
+  await resumed.evaluate(() => {
+    document.body.insertAdjacentHTML('afterbegin', '<a href="#section">Jump to section</a>');
+  });
+  await resumed.getByRole('link', { name: 'Jump to section' }).click({ noWaitAfter: true });
+  await resumed.waitForFunction(() => scrollY === 3000);
+  site.release();
+  await resumed.waitForLoadState();
+  await expect.poll(async () => (await bookmarks(popup))[0]).toMatchObject({
+    url: url + '#section', scrollY: 3000,
+  });
+  const reopened = context.waitForEvent('page');
+  await popup.getByRole('link', { name: 'Reading' }).click();
+  const page = await reopened;
+  await expect(page).toHaveURL(url + '#section');
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(3000);
+});
+
+test('a chapter button can scroll a resumed section without changing the URL', async ({ popup, context, site }) => {
+  const url = site.chapter + '#section';
+  await save(popup, await context.newPage(), url, 3910);
+  const opened = context.waitForEvent('page');
+  await popup.getByRole('link', { name: 'Reading' }).click();
+  const resumed = await opened;
+  await resumed.waitForFunction(() => scrollY === 3910);
+  await resumed.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend', `
+      <button style="position:fixed;top:10px"><span>Next chapter</span></button>
+      <h2 id="next" style="position:absolute;top:6000px;margin:0">Next</h2>
+    `);
+    document.querySelector('button').onclick = () => document.getElementById('next').scrollIntoView();
+  });
+  await resumed.getByRole('button', { name: 'Next chapter' }).click();
+  await resumed.waitForFunction(() => scrollY === 6000);
+  await expect.poll(async () => (await bookmarks(popup))[0]).toMatchObject({ url, scrollY: 6000 });
+});
+
 test('smooth Back and Forward leave newer reading progress intact', async ({ popup, context, site }) => {
   const first = await context.newPage();
   await save(popup, first, site.chapter, 1100);
