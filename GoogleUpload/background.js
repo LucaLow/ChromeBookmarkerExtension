@@ -2,9 +2,9 @@ importScripts('bookmarks.js');
 
 const resumeKey = tabId => `resume:${tabId}`;
 
-async function openBookmark({ id, url, scrollY }) {
+async function openBookmark({ id, url, scrollY, fuzzyURL }) {
   const tab = await chrome.tabs.create({ url });
-  await chrome.storage.session.set({ [resumeKey(tab.id)]: { id, url, scrollY } });
+  await chrome.storage.session.set({ [resumeKey(tab.id)]: { id, url, scrollY, fuzzyURL } });
 }
 
 async function takeResume(sender) {
@@ -21,7 +21,7 @@ async function takeResume(sender) {
     const { bookmarks = [] } = await chrome.storage.local.get('bookmarks');
     const selected = bookmarks.find((b, i) => bookmarkId(b, i) === resume.id);
     if (selected && matchesPage(selected, sender.url)) {
-      return { id: resume.id, url: sender.url };
+      return { id: resume.id, url: sender.url, fuzzyURL: selected.fuzzyURL };
     }
   }
   await chrome.storage.session.remove(key);

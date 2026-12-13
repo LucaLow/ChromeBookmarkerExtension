@@ -22,7 +22,7 @@ function track(bookmarks) {
 }
 
 function idForPage(url) {
-  if (selected?.url === url) return selected.id;
+  if (selected && matchesPage(selected, url)) return selected.id;
   return tracked.get(url) ?? tracked.get(bookmarkFolder(url));
 }
 
