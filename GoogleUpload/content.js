@@ -51,7 +51,15 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 readBookmarks().then(track);
 
+let scrolling = false;
+document.addEventListener('scrollend', () => { scrolling = false; });
+
 function canScroll(event) {
+  // A click can start a scripted jump, but it cannot claim a scroll already in flight.
+  if (event.type === 'click') return !scrolling;
+  if (event.type === 'navigate') {
+    return event.userInitiated && event.hashChange && event.navigationType !== 'traverse';
+  }
   if (event.type === 'pointerdown') {
     const { clientLeft, clientWidth } = document.documentElement;
     return event.button === 1 || event.clientX < clientLeft || event.clientX >= clientLeft + clientWidth;
@@ -69,9 +77,10 @@ function watchReaderInput(onInput) {
     onInput();
     events.abort();
   };
-  for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) {
+  for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown', 'click']) {
     window.addEventListener(type, handleInput, { capture: true, passive: true, signal: events.signal });
   }
+  window.navigation?.addEventListener('navigate', handleInput, { signal: events.signal });
   return events;
 }
 
@@ -94,6 +103,7 @@ window.navigation?.addEventListener('currententrychange', event => {
 });
 
 window.addEventListener('scroll', event => {
+  scrolling = true;
   if (historyRestore) return;
   if (!readerInput && document.readyState !== 'complete') return;
   if (readerInput) readerScrolled = true;
