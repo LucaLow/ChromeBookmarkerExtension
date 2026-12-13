@@ -51,10 +51,21 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 readBookmarks().then(track);
 
+function canScroll(event) {
+  if (event.type === 'pointerdown') {
+    const { clientLeft, clientWidth } = document.documentElement;
+    return event.button === 1 || event.clientX < clientLeft || event.clientX >= clientLeft + clientWidth;
+  }
+  if (event.type === 'keydown') {
+    return ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Tab'].includes(event.key);
+  }
+  return event.type === 'touchmove' || (event.deltaY !== 0 && !event.ctrlKey);
+}
+
 function watchReaderInput(onInput) {
   const events = new AbortController();
   const handleInput = event => {
-    if (!event.isTrusted) return;
+    if (!event.isTrusted || !canScroll(event)) return;
     onInput();
     events.abort();
   };
