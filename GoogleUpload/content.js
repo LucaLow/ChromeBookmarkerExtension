@@ -116,9 +116,23 @@ window.addEventListener('pageshow', () => {
 window.addEventListener('load', async () => {
   await pendingResume;
   loading.abort();
-  if (!readerScrolled && Number.isFinite(selected?.scrollY) && location.href === selected.url) {
-    cancelPendingScroll();
+  if (readerScrolled) return;
+
+  // A native fragment jump can continue after load, including on reload.
+  if (!readerInput && location.hash && document.querySelector(':target')) {
+    finishHistoryRestore();
+    historyRestore = watchReaderInput(finishHistoryRestore);
+  }
+
+  if (!Number.isFinite(selected?.scrollY) || location.href !== selected.url) return;
+  cancelPendingScroll();
+  const restore = () => {
+    if (!selected || location.href !== selected.url) return;
     window.scrollTo({ top: selected.scrollY, behavior: 'instant' });
     restoredY = window.scrollY;
+  };
+  restore();
+  if (historyRestore) {
+    document.addEventListener('scrollend', restore, { once: true, signal: historyRestore.signal });
   }
 }, { once: true });
