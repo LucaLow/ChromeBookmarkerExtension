@@ -11,23 +11,17 @@ document.addEventListener('DOMContentLoaded', () => {
     currentTab: null,
   };
 
-  // url: https://x.com/hi returns x.com/
-  const fullURLStrip = (url) => {x = url.replace(/^https?:\/\/(www\.)?/, '')
-    return x.substring(0, x.lastIndexOf('/') + 1);
-  }
-  
-  // url: https://x.com/hi returns x.com/hi
-  const partialURLStrip = (url) => {return url.replace(/^https?:\/\/(www\.)?/, '')}
-
   const setState = (newState) => {
     state = { ...state, ...newState };
     render();
   };
   
+  let notificationTimer;
   const showNotification = (message) => {
     notification.textContent = message;
     notification.classList.add('show');
-    setTimeout(() => {
+    clearTimeout(notificationTimer);
+    notificationTimer = setTimeout(() => {
       notification.classList.remove('show');
     }, 2000);
   };
@@ -37,17 +31,14 @@ document.addEventListener('DOMContentLoaded', () => {
       b.title.toLowerCase().includes(state.searchQuery.toLowerCase())
     );
     renderBookmarks(filteredBookmarks);
-    if (state.currentTab) {
-      const url = state.currentTab.url;
-      const existingBookmark = state.bookmarks.find(b => b.fuzzyURL === fullURLStrip(url));
-      if (existingBookmark) {
-        addBookmarkBtn.disabled = true;
-        addBookmarkBtn.textContent = 'Bookmarked';
-      } else {
-        addBookmarkBtn.disabled = false;
-        addBookmarkBtn.textContent = 'Bookmark This Page';
-      }
-    }
+    updateAddButton();
+  };
+
+  const updateAddButton = () => {
+    const url = state.currentTab?.url;
+    const bookmarked = url && state.bookmarks.some(b => matchesPage(b, url));
+    addBookmarkBtn.disabled = !url || bookmarked;
+    addBookmarkBtn.textContent = bookmarked ? 'Bookmarked' : 'Bookmark This Page';
   };
 
   const renderBookmarks = (bookmarks) => {
@@ -55,10 +46,11 @@ document.addEventListener('DOMContentLoaded', () => {
     if (bookmarks.length === 0) {
       const emptyMessage = document.createElement('li');
       emptyMessage.className = 'empty-state';
+      const searching = state.bookmarks.length > 0;
       emptyMessage.innerHTML = `
         <div class="empty-icon">🔖</div>
-        <div>No bookmarks yet.</div>
-        <div class="empty-subtext">Click "Bookmark this page" to save a page.</div>
+        <div>${searching ? 'No matching bookmarks.' : 'No bookmarks yet.'}</div>
+        <div class="empty-subtext">${searching ? 'Try another title.' : 'Click "Bookmark This Page" to save a page.'}</div>
       `;
       bookmarksList.appendChild(emptyMessage);
       return;
@@ -73,18 +65,24 @@ document.addEventListener('DOMContentLoaded', () => {
       favIcon.className = 'favicon';
       listItem.appendChild(favIcon);
 
+      const id = bookmark.id ?? bookmarkId(bookmark, state.bookmarks.indexOf(bookmark));
       const link = document.createElement('a');
       link.href = bookmark.url;
       link.textContent = bookmark.title;
       link.title = bookmark.url;
-      link.addEventListener('click', (e) => {
+      link.addEventListener('click', async (e) => {
         e.preventDefault();
-        chrome.storage.local.set({ 'isResuming': bookmark.url });
-        chrome.tabs.create({ url: bookmark.url });
+        const tab = state.currentTab;
+        if (tab?.url && matchesPage(bookmark, tab.url)) {
+          // The active tab can predate installation or block content scripts.
+          await chrome.tabs.sendMessage(tab.id, { type: 'flush' }).catch(() => {});
+        }
+        runCommand({ type: 'resume', id });
       });
 
       const editInput = document.createElement('input');
       editInput.type = 'text';
+      editInput.setAttribute('aria-label', 'Bookmark title');
       editInput.className = 'edit-input hidden';
       editInput.value = bookmark.title;
 
@@ -106,7 +104,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const deleteButton = document.createElement('button');
       deleteButton.textContent = 'Delete';
       deleteButton.addEventListener('click', () => {
-        deleteBookmark(bookmark.url);
+        runCommand({ type: 'delete', id }, 'Bookmark deleted!');
       });
 
       contextMenu.appendChild(editButton);
@@ -114,20 +112,23 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const contextMenuBtn = document.createElement('button');
       contextMenuBtn.textContent = '...';
+      contextMenuBtn.setAttribute('aria-label', `Actions for ${bookmark.title}`);
       contextMenuBtn.className = 'context-menu-btn';
       contextMenuBtn.addEventListener('click', (e) => {
         e.stopPropagation();
+        const opening = contextMenu.classList.contains('hidden');
         closeAllContextMenus();
-        contextMenu.classList.toggle('hidden');
+        if (opening) contextMenu.classList.remove('hidden');
       });
 
       actions.appendChild(contextMenuBtn);
       actions.appendChild(contextMenu);
 
       const saveEdit = () => {
-        const newTitle = editInput.value;
+        const newTitle = editInput.value.trim();
+        editInput.value = newTitle || bookmark.title;
         if (newTitle && newTitle !== bookmark.title) {
-          updateBookmark(bookmark.url, { title: newTitle });
+          runCommand({ type: 'rename', id, title: newTitle }, 'Bookmark updated!');
         }
         link.classList.remove('hidden');
         editInput.classList.add('hidden');
@@ -136,7 +137,7 @@ document.addEventListener('DOMContentLoaded', () => {
       editInput.addEventListener('blur', saveEdit);
       editInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
-          saveEdit();
+          editInput.blur();
         }
       });
       
@@ -147,58 +148,53 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   };
 
-  const loadInitialData = () => {
-    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-      const currentTab = tabs[0];
-      chrome.storage.local.get(['bookmarks'], (result) => {
-        setState({
-          bookmarks: result.bookmarks || [],
-          currentTab: currentTab,
-        });
-      });
-    });
+  const loadInitialData = async () => {
+    try {
+      const [currentTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      setState({ currentTab, bookmarks: await readBookmarks() });
+    } catch {
+      showNotification('Could not load bookmarks. Reopen BookMarker and try again.');
+    }
   };
 
-  const addBookmark = () => {
+  const runCommand = async (command, success) => {
+    try {
+      const result = await chrome.runtime.sendMessage(command);
+      if (result?.bookmarks) setState({ bookmarks: result.bookmarks });
+      const message = result?.message || success;
+      if (message) showNotification(message);
+    } catch {
+      showNotification('Could not complete that action. Try again.');
+    }
+  };
+
+  const addBookmark = async () => {
     const tab = state.currentTab;
     if (!tab) return;
-    
-    const getScrollPosition = (callback) => {
-      if (chrome.scripting) {
-        chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => window.scrollY }, (res) => callback(res ? res[0].result : 0));
-      } else {
-        chrome.tabs.executeScript(tab.id, { code: 'window.scrollY;' }, (res) => callback(res ? res[0] : 0));
+
+    addBookmarkBtn.disabled = true;
+    try {
+      const [capture] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: () => ({ url: location.href, scrollY: window.scrollY }),
+      });
+      if (capture?.result?.url !== tab.url) {
+        showNotification('The page changed. Reopen BookMarker and try again.');
+        return;
       }
-    };
-
-    getScrollPosition((scrollY) => {
-      const newBookmark = { url: tab.url, title: tab.title, scrollY: scrollY, favIconUrl: tab.favIconUrl, fuzzyURL: fullURLStrip(tab.url) };
-      const bookmarks = [...state.bookmarks, newBookmark];
-      setState({ bookmarks });
-      chrome.storage.local.set({ bookmarks });
-      showNotification('Bookmark added!');
-    });
-  };
-  
-  const updateBookmark = (url, updates) => {
-    const bookmarks = state.bookmarks.map(b => b.url === url ? { ...b, ...updates } : b);
-    setState({ bookmarks });
-    chrome.storage.local.set({ bookmarks });
-    showNotification('Bookmark updated!');
-  };
-
-  const deleteBookmark = (url) => {
-    const bookmarks = state.bookmarks.filter(b => b.url !== url);
-    
-    setState({ bookmarks });
-    chrome.storage.local.set({ bookmarks });
-    showNotification('Bookmark deleted!');
-  };
-
-  const clearBookmarks = () => {
-    setState({ bookmarks: [] });
-    chrome.storage.local.set({ bookmarks: [] });
-    showNotification('All bookmarks cleared!');
+      const bookmark = {
+        url: tab.url,
+        title: tab.title || tab.url,
+        scrollY: capture.result.scrollY,
+        favIconUrl: tab.favIconUrl,
+        fuzzyURL: bookmarkFolder(tab.url),
+      };
+      await runCommand({ type: 'add', bookmark }, 'Bookmark added!');
+    } catch {
+      showNotification("Can't save a reading position on this page.");
+    } finally {
+      updateAddButton();
+    }
   };
 
   searchInput.addEventListener('input', (e) => {
@@ -206,7 +202,9 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   addBookmarkBtn.addEventListener('click', addBookmark);
-  clearBookmarksBtn.addEventListener('click', clearBookmarks);
+  clearBookmarksBtn.addEventListener('click', () => {
+    runCommand({ type: 'clear' }, 'All bookmarks cleared!');
+  });
 
   const closeAllContextMenus = () => {
     document.querySelectorAll('.context-menu').forEach(menu => {

@@ -1,0 +1,10 @@
+{
+  "name": "bookmarker-extension",
+  "private": true,
+  "scripts": {
+    "test": "playwright test --workers=1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.0"
+  }
+}
