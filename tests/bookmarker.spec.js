@@ -738,7 +738,8 @@ test('a real backup round trip merges once and explicit sync never sends local a
     await settings.locator('#import-file').setInputFiles(filename);
     await expect(settings.locator('#status')).toContainText('Imported ' + added);
   }
-  expect(await bookmarks(popup)).toEqual(backup.bookmarks);
+  expect(await bookmarks(popup)).toMatchObject(backup.bookmarks);
+  expect(await bookmarks(popup)).toHaveLength(1);
   expect(await popup.evaluate(() => chrome.storage.sync.get(null))).toEqual({});
   await settings.locator('#sync-enabled').check();
   await expect(settings.locator('#sync-status')).toContainText('Last checked');

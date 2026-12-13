@@ -48,7 +48,7 @@ syncNow.addEventListener('click', () => run(() =>
   chrome.runtime.sendMessage({ type: 'syncNow' })));
 
 exportButton.addEventListener('click', () => run(async () => {
-  const { bookmarks = [] } = await chrome.storage.local.get('bookmarks');
+  const bookmarks = await readBookmarks();
   let text;
   try {
     text = library.backup(bookmarks);

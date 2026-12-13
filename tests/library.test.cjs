@@ -14,6 +14,10 @@ function storage(data = {}) {
       if (keys === null) return structuredClone(data);
       return structuredClone(Object.fromEntries([keys].flat().map(key => [key, data[key]])));
     },
+    async remove(keys) {
+      this.writes++;
+      for (const key of keys) delete data[key];
+    },
     async set(patch) {
       this.writes++;
       if (this.full) throw Error('Quota exceeded');
@@ -65,7 +69,8 @@ test('export and import use the same allowlist and reject unknown backup version
   assert.equal(row.chapterTitle, 'Beginning');
   assert.equal(row.progress, 10);
   const { bookmarks } = await importRows([{ ...sample, fuzzyURL: 'https://elsewhere.org/' }]);
-  assert.deepEqual(bookmarks, JSON.parse(file).bookmarks);
+  assert.ok(bookmarks[0].restoredAt);
+  assert.deepEqual(bookmarks.map(({ restoredAt, ...b }) => b), JSON.parse(file).bookmarks);
   assert.throws(() => library.parseBackup('{"format":"BookMarker","version":2,"bookmarks":[]}'));
   assert.equal(library.parseBackup('[]').length, 0);
   assert.throws(() => library.parseBackup(' '.repeat(library.maxFileBytes + 1)));
@@ -99,11 +104,12 @@ test('legacy exact pages, books and distinct folder IDs round trip without multi
   ];
   await importRows(rows);
   await importRows(rows);
-  assert.deepEqual(local.data.bookmarks.map(b => b.mode), ['page', 'book', 'book']);
+  assert.deepEqual(local.data.bookmarks.map(b => !!b.fuzzyURL), [false, true, true]);
   const backup = library.parseBackup(library.backup(local.data.bookmarks));
   const other = device();
   await other.importRows(backup);
-  assert.deepEqual(other.local.data.bookmarks, local.data.bookmarks);
+  const rowsWithoutImportTime = entries => entries.map(({ restoredAt, ...row }) => row);
+  assert.deepEqual(rowsWithoutImportTime(other.local.data.bookmarks), rowsWithoutImportTime(local.data.bookmarks));
 });
 
 test('import preserves newer progress, merges separately saved copies, and never clears the library', async () => {
@@ -302,7 +308,8 @@ test('page fragment jumps keep one sync record and a delete removes the full pag
   assert.equal(Object.keys(a.sync.data).length, 1);
   await a.edit([]);
   await a.flush();
-  assert.ok(Object.values(a.sync.data)[0].deletedAt);
+  assert.equal(Object.entries(a.sync.data).filter(([key]) => key.startsWith('bookmarker:')).length, 0);
+  assert.ok(a.sync.data['removed:0'][0][1]);
 });
 
 test('book folders use the complete origin and path without query strings or fragments', () => {
@@ -313,4 +320,74 @@ test('book folders use the complete origin and path without query strings or fra
     'https://www.example.org/story/2', 'https://example.org/story/part/2', 'https://example.org/story-two/1']) {
     assert.equal(matchesPage(row, other), false);
   }
+});
+
+test('a rename on an upgraded bookmark cannot rewind a newer offline chapter', async () => {
+  const row = { id: 'old', url: sample.url, title: 'Original', fuzzyURL: 'example.org/story/', scrollY: 50 };
+  const a = device([row]);
+  const b = device([], a.sync);
+  await a.enable();
+  await b.enable();
+  await b.edit([{ ...b.local.data.bookmarks[0], url: 'https://example.org/story/2', scrollY: 720, scrolledAt: 10 }]);
+  await a.edit([{ ...row, title: 'Edited', renamedAt: 15 }]);
+  await a.flush();
+  await b.flush();
+  await a.run('syncChanged');
+  for (const { local } of [a, b]) {
+    assert.equal(local.data.bookmarks[0].scrollY, 720);
+    assert.equal(local.data.bookmarks[0].title, 'Edited');
+  }
+});
+
+test('a backup explicitly restored on a fresh device survives the first sync', async () => {
+  const a = device([sample]);
+  await a.enable();
+  await a.edit([]);
+  await a.flush();
+  const b = device([], a.sync);
+  await b.importRows([sample]);
+  await b.enable();
+  await a.run('syncChanged');
+  for (const { local } of [a, b]) assert.equal(local.data.bookmarks[0]?.scrollY, sample.scrollY);
+});
+
+test('a raw pre-ID backup keeps separate entries, including matching folders, on repeat imports', async () => {
+  const a = device();
+  const one = { title: 'Page 1', fuzzyURL: 'example.org/story/', url: sample.url, scrollY: 100 };
+  const two = { ...one, url: 'https://example.org/story/2', title: 'Page 2', scrollY: 200 };
+  await a.importRows([one, two, one]);
+  await a.importRows([one, two, one]);
+  assert.deepEqual(a.local.data.bookmarks.map(b => b.scrollY), [100, 200, 100]);
+});
+
+test('old backups retain the original www and scheme matching across sync and re-import', async () => {
+  const a = device([{ id: 'legacy', url: 'https://www.example.org/story/1', fuzzyURL: 'example.org/story/', title: 'Old book', scrollY: 100 }]);
+  const rows = a.library.parseBackup(a.library.backup(a.local.data.bookmarks));
+  await a.edit([{ ...a.local.data.bookmarks[0], url: 'http://example.org/story/2', scrolledAt: 20 }]);
+  assert.match((await a.importRows(rows)).message, /Imported 0/);
+  await a.enable();
+  const b = device([], a.sync);
+  await b.enable();
+  const matches = vm.runInNewContext(source('bookmarks.js') + '\nmatchesPage', { URL });
+  assert.equal(matches(b.local.data.bookmarks[0], 'https://www.example.org/story/3'), true);
+});
+
+test('sync remains usable after four cycles of saving and clearing 128 entries', async () => {
+  const a = device();
+  const first = { ...sample, mode: 'page', url: 'https://example.org/0' };
+  const stale = device([first], a.sync);
+  await a.enable();
+  for (let batch = 0; batch < 4; batch++) {
+    await a.edit(Array.from({ length: 128 }, (_, i) => ({ ...first, id: 'p'+i, url: 'https://example.org/' + (128 * batch + i) })));
+    await a.flush();
+    assert.equal(a.local.data.syncError, '');
+    await a.edit([]);
+    await a.flush();
+  }
+  await a.edit([sample]);
+  await a.flush();
+  assert.equal(a.local.data.syncError, '');
+  await stale.enable();
+  assert.deepEqual(stale.local.data.bookmarks.map(b => b.url), [sample.url]);
+  assert.ok(Object.keys(a.sync.data).length < a.sync.MAX_ITEMS);
 });

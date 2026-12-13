@@ -1,4 +1,3 @@
-// Shared by the settings page and the worker. Only the serialized worker queue writes storage.
 const library = (() => {
   const maxFileBytes = 10 * 1024 * 1024;
   const bytes = text => new TextEncoder().encode(text);
@@ -26,12 +25,13 @@ const library = (() => {
     check(b.mode === undefined || b.mode === 'page' || b.mode === 'book');
     check(b.fuzzyURL === undefined || typeof b.fuzzyURL === 'string');
     const mode = bookmarkMode(b);
-    const row = { title: b.title, url: url.href, mode, scrollY: b.scrollY };
+    const row = { title: b.title, url: url.href, scrollY: b.scrollY };
+    if (b.mode !== undefined) row.mode = mode;
     if (b.id !== undefined) {
       check(typeof b.id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(b.id));
       row.id = b.id;
     }
-    if (mode === 'book') row.fuzzyURL = bookFolder(row.url);
+    if (mode === 'book') row.fuzzyURL = b.mode ? bookFolder(row.url) : bookmarkFolder(row.url);
     if (b.progress !== undefined) {
       check(Number.isFinite(b.progress) && b.progress >= 0 && b.progress <= 100);
       row.progress = b.progress;
@@ -40,7 +40,7 @@ const library = (() => {
       check(typeof b.chapterTitle === 'string' && b.chapterTitle.length <= 16384);
       row.chapterTitle = b.chapterTitle;
     }
-    for (const key of ['savedAt', 'scrolledAt', 'updatedAt', 'renamedAt']) {
+    for (const key of ['savedAt', 'scrolledAt', 'updatedAt', 'renamedAt', 'restoredAt']) {
       if (b[key] === undefined) continue;
       checkTime(b[key]);
       row[key] = b[key];
@@ -62,10 +62,14 @@ const library = (() => {
     return file.bookmarks;
   }
 
-  const scope = b => bookmarkMode(b) === 'book' ? 'book:' + bookFolder(b.url) : 'page:' + (b.savedAt === undefined ? b.url : pageKey(b.url));
+  function scope(b) {
+    if (bookmarkMode(b) === 'book') return 'book:' + (b.mode ? bookFolder(b.url) : bookmarkFolder(b.url));
+    return 'page:' + (b.mode ? pageKey(b.url) : b.url);
+  }
   const importScope = b => (b.savedAt === undefined ? 'legacy:' : '') + scope(b);
   const edited = b => Math.max(b.updatedAt || 0, b.renamedAt || 0, b.scrolledAt || 0, b.savedAt || 0);
-  const moved = b => b.scrolledAt ?? b.savedAt ?? b.updatedAt ?? 0;
+  const moved = b => b.scrolledAt ?? b.savedAt ?? 0;
+  const lastChange = b => Math.max(edited(b), b.restoredAt || 0);
 
   const positionKey = b => JSON.stringify([b.url, b.scrollY, b.progress, b.chapterTitle, b.savedAt, b.scrolledAt]);
 
@@ -78,11 +82,13 @@ const library = (() => {
     const newerTitle = titleOrder > 0 || (sync && titleOrder === 0 && incoming.title > local.title);
     const newerPosition = positionOrder > 0 || (sync && positionOrder === 0 &&
       positionKey(incoming) > positionKey(local));
-    if (!newerTitle && !newerPosition) return local;
+    const restoredAt = Math.max(local.restoredAt || 0, incoming.restoredAt || 0);
+    if (!newerTitle && !newerPosition && restoredAt === (local.restoredAt || 0)) return local;
     const result = newerPosition ? { ...incoming, id: local.id } : { ...local };
     const titleSource = newerTitle ? incoming : local;
     result.title = titleSource.title;
     if (titleSource.renamedAt) result.renamedAt = titleSource.renamedAt;
+    if (restoredAt) result.restoredAt = restoredAt;
     result.updatedAt = Math.max(edited(incoming), edited(local));
     return result;
   }
@@ -94,7 +100,7 @@ const library = (() => {
     try {
       check(Array.isArray(rows) && bytes(JSON.stringify(rows)).length <= maxFileBytes);
       const { syncDeleted = {} } = await chrome.storage.local.get('syncDeleted');
-      const hasDeletes = Object.keys(syncDeleted).length > 0;
+      const occurrences = new Map();
       const byId = new Map(), byScope = new Map();
       function index(row, i) {
         if (row.id) byId.set(row.id, i);
@@ -103,19 +109,24 @@ const library = (() => {
       next.forEach(index);
       for (const input of rows) {
         const row = portable(input);
+        // Pre-ID exports can contain identical entries. Give each occurrence a stable import ID.
+        if (!row.id && row.savedAt === undefined) {
+          const identity = JSON.stringify([row.url, row.fuzzyURL, row.title, row.scrollY]);
+          const occurrence = occurrences.get(identity) || 0;
+          occurrences.set(identity, occurrence + 1);
+          row.id = 'legacy-' + await digest(identity + ':' + occurrence);
+        }
         let i = byId.get(row.id);
         if (i !== undefined) check(importScope(next[i]) === importScope(row));
         // Separate legacy IDs can intentionally share a folder or page.
-        if (i === undefined && (!row.id || row.savedAt !== undefined)) {
+        if (i === undefined && row.savedAt !== undefined) {
           i = byScope.get(importScope(row));
         }
         if (i === undefined) {
           row.id ??= crypto.randomUUID();
-          // An explicit backup restore can bring back a book deleted on this device.
-          if (hasDeletes) {
-            const deleted = syncDeleted[await syncKey(row)];
-            if (deleted >= edited(row)) row.updatedAt = Math.max(Date.now(), deleted + 1);
-          }
+          // A fresh device may not have received the remote deletion yet.
+          const deleted = syncDeleted[await syncKey(row)] || 0;
+          row.restoredAt = Math.max(Date.now(), deleted) + 1;
           index(row, next.length);
           next.push(row);
           added++;
@@ -145,8 +156,12 @@ const library = (() => {
   // IDs, including deliberate duplicate folders. A deletion stores no title or address.
   async function syncKey(row) {
     const identity = row.savedAt === undefined ? 'legacy:' + row.id : scope(row);
+    return prefix + await digest(identity);
+  }
+
+  async function digest(identity) {
     const hash = await crypto.subtle.digest('SHA-256', bytes(identity));
-    return prefix + Array.from(new Uint8Array(hash, 0, 16), n => n.toString(16).padStart(2, '0')).join('');
+    return Array.from(new Uint8Array(hash, 0, 16), n => n.toString(16).padStart(2, '0')).join('');
   }
 
   function checkQuota(data) {
@@ -179,11 +194,23 @@ const library = (() => {
       for (const row of previous) {
         if (remaining.has(row.id)) continue;
         const key = await syncKey(row);
-        syncDeleted[key] = Math.max(Date.now(), edited(row), syncDeleted[key] || 0);
+        syncDeleted[key] = Math.max(Date.now(), lastChange(row), syncDeleted[key] || 0);
       }
       await chrome.storage.local.set({ syncDeleted });
     }
     requestSync();
+  }
+
+  // One marker per Chrome key would fill all 512 slots even in an empty library.
+  // Keep the last 512 deletions in eight chunks, below the 8 KiB limit per item.
+  const deletionPrefix = 'removed:';
+  const chunkSize = 64;
+  const maxDeletions = 512;
+
+  function deletionHistory(deletions) {
+    return Object.entries(deletions)
+      .sort(([a, at], [b, bt]) => bt - at || a.localeCompare(b))
+      .slice(0, maxDeletions);
   }
 
   async function synchronize(bookmarks, syncDeleted) {
@@ -197,6 +224,15 @@ const library = (() => {
       records.set(key, { local });
     }
     for (const [key, value] of Object.entries(remote)) {
+      if (key.startsWith(deletionPrefix)) {
+        check(Array.isArray(value) && value.length <= chunkSize);
+        for (const [id, time] of value) {
+          check(/^[a-f0-9]{32}$/.test(id));
+          checkTime(time);
+          syncDeleted[prefix + id] = Math.max(time, syncDeleted[prefix + id] || 0);
+        }
+        continue;
+      }
       if (!key.startsWith(prefix)) continue;
       check(/^[a-f0-9]{32}$/.test(key.slice(prefix.length)));
       if (value?.deletedAt !== undefined) {
@@ -217,7 +253,7 @@ const library = (() => {
     const ids = new Set();
     for (const [key, { local, incoming }] of records) {
       const row = local && incoming ? merge(local, incoming, true) : local || incoming;
-      if (syncDeleted[key] >= edited(row)) continue;
+      if (syncDeleted[key] >= lastChange(row)) continue;
       delete syncDeleted[key];
       check(!ids.has(row.id));
       ids.add(row.id);
@@ -229,17 +265,39 @@ const library = (() => {
       if (JSON.stringify(outgoing) !== JSON.stringify(incoming)) patch[key] = outgoing;
     }
 
-    // Delete markers survive transient write failures and defeat stale offline copies.
-    // Don't spend a sync slot on a bookmark that never reached Chrome.
-    for (const [key, deletedAt] of Object.entries(syncDeleted)) {
-      if (remote[key] && remote[key].deletedAt !== deletedAt) patch[key] = { deletedAt };
+    const history = deletionHistory(syncDeleted);
+    const groups = {};
+    const remove = [];
+    for (let i = 0; i < maxDeletions; i += chunkSize) {
+      const key = deletionPrefix + i / chunkSize;
+      const entries = history.slice(i, i + chunkSize).map(([k, time]) => [k.slice(prefix.length), time]);
+      if (entries.length && JSON.stringify(entries) !== JSON.stringify(remote[key])) groups[key] = entries;
+      if (!entries.length && remote[key]) remove.push(key);
     }
-    const changed = Object.keys(patch).length > 0;
-    if (changed) checkQuota({ ...remote, ...patch });
-    const save = { syncDeleted };
+    // Replace deleted rows with small markers before packing. If interrupted, either
+    // representation can suppress an old copy and the next pass finishes packing.
+    const markers = {};
+    for (const [key, deletedAt] of Object.entries(syncDeleted)) {
+      if (!remote[key]) continue;
+      remove.push(key);
+      if (remote[key].deletedAt !== deletedAt) markers[key] = { deletedAt };
+    }
+    const packed = { ...remote, ...markers, ...groups };
+    checkQuota(packed);
+    for (const key of remove) delete packed[key];
+    // Leave enough slots to replace a full library with compact deletion records.
+    const final = { ...packed, ...patch };
+    if (Object.keys(final).filter(key => !key.startsWith(deletionPrefix)).length
+        > chrome.storage.sync.MAX_ITEMS - maxDeletions / chunkSize) throw new Error(tooLarge);
+    checkQuota(final);
+    const save = { syncDeleted: Object.fromEntries(history) };
     if (JSON.stringify(next) !== JSON.stringify(bookmarks)) save.bookmarks = next;
     await chrome.storage.local.set(save);
-    if (changed) await chrome.storage.sync.set(patch);
+    if (Object.keys(markers).length || Object.keys(groups).length) {
+      await chrome.storage.sync.set({ ...markers, ...groups });
+    }
+    if (remove.length) await chrome.storage.sync.remove(remove);
+    if (Object.keys(patch).length) await chrome.storage.sync.set(patch);
     await chrome.storage.local.set({ syncError: '', lastSyncAt: Date.now() });
     return next;
   }
