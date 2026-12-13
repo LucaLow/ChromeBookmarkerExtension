@@ -345,6 +345,10 @@ test('legacy page and folder bookmarks at the same URL stay independent', async 
   await expect.poll(() => exact.evaluate(() => scrollY)).toBe(330);
   await scrollPage(exact, 650);
   await expect.poll(() => bookmarks(popup)).toMatchObject([{ ...first, scrollY: 650 }, second]);
+  await exact.reload();
+  await expect.poll(() => exact.evaluate(() => scrollY)).toBe(650);
+  await scrollPage(exact, 1260);
+  await expect.poll(() => bookmarks(popup)).toMatchObject([{ ...first, scrollY: 1260 }, second]);
   await exact.close();
 
   const opened = context.waitForEvent('page');
@@ -354,7 +358,7 @@ test('legacy page and folder bookmarks at the same URL stay independent', async 
   await resumed.goto(site.nextChapter);
   await scrollPage(resumed, 1750);
   await expect.poll(() => bookmarks(popup)).toMatchObject([
-    { ...first, scrollY: 650 }, { title: 'Second', url: site.nextChapter, scrollY: 1750 },
+    { ...first, scrollY: 1260 }, { title: 'Second', url: site.nextChapter, scrollY: 1750 },
   ]);
 
   await popup.getByRole('button', { name: 'Actions for Second' }).click();
@@ -363,7 +367,7 @@ test('legacy page and folder bookmarks at the same URL stay independent', async 
   await popup.getByRole('textbox', { name: 'Bookmark title' }).press('Enter');
   await popup.getByRole('button', { name: 'Actions for Folder' }).click();
   await popup.getByRole('button', { name: 'Delete' }).click();
-  await expect.poll(() => bookmarks(popup)).toMatchObject([{ ...first, scrollY: 650 }]);
+  await expect.poll(() => bookmarks(popup)).toMatchObject([{ ...first, scrollY: 1260 }]);
 });
 
 test('a client-side route change saves progress on both bookmarks', async ({ popup, context, site }) => {
@@ -390,4 +394,42 @@ test('automatic scroll restoration on reload does not rewind a newer chapter', a
   await expect.poll(() => older.evaluate(() => scrollY)).toBe(800);
   await older.waitForTimeout(650);
   expect((await bookmarks(popup))[0]).toMatchObject({ url: site.nextChapter, scrollY: 1900 });
+});
+
+test('Back within a document preserves the latest chapter until the reader scrolls', async ({ popup, context, site }) => {
+  const first = await context.newPage();
+  await save(popup, first, site.chapter, 1100);
+  await first.evaluate(url => history.pushState({}, '', url), site.article);
+  await scrollPage(first, 1800);
+  const second = await context.newPage();
+  await second.goto(site.nextChapter);
+  await scrollPage(second, 3200);
+  await expect.poll(async () => (await bookmarks(popup))[0].scrollY).toBe(3200);
+
+  await first.bringToFront();
+  await first.goBack({ waitUntil: 'commit' });
+  await expect.poll(() => first.evaluate(() => scrollY)).toBe(1100);
+  await first.waitForTimeout(650);
+  expect((await bookmarks(popup))[0]).toMatchObject({ url: site.nextChapter, scrollY: 3200 });
+  await first.mouse.wheel(0, 500);
+  await expect.poll(async () => (await bookmarks(popup))[0]).toMatchObject({
+    url: site.chapter, scrollY: 1600,
+  });
+});
+
+test('a full storage area still allows deleting individual older bookmarks', async ({ popup, site }) => {
+  await popup.evaluate(async ([first, second]) => {
+    const bookmarks = [
+      { url: first, title: 'First', scrollY: 500 },
+      { url: second, title: 'Second', scrollY: 770 },
+    ];
+    await chrome.storage.local.set({ bookmarks });
+    const room = chrome.storage.local.QUOTA_BYTES - await chrome.storage.local.getBytesInUse();
+    await chrome.storage.local.set({ padding: 'x'.repeat(room - 32) });
+  }, [site.chapter, site.nextChapter]);
+  await popup.reload();
+  await expect(popup.getByRole('link')).toHaveCount(2);
+  await popup.getByRole('button', { name: 'Actions for Second' }).click();
+  await popup.getByRole('button', { name: 'Delete' }).click();
+  await expect.poll(() => bookmarks(popup)).toMatchObject([{ title: 'First', scrollY: 500 }]);
 });
