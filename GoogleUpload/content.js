@@ -69,19 +69,17 @@ let readerScrolled = false;
 const loading = watchReaderInput(() => { readerInput = true; });
 
 let historyRestore;
+function finishHistoryRestore() {
+  historyRestore?.abort();
+  historyRestore = undefined;
+}
+
 window.navigation?.addEventListener('currententrychange', event => {
+  finishHistoryRestore();
   if (event.navigationType !== 'traverse') return;
   saveProgress();
-  historyRestore?.abort();
-  const input = watchReaderInput(() => { historyRestore = undefined; });
-  historyRestore = input;
-  // Chrome can report the restored offset before or after the next animation frame.
-  requestAnimationFrame(() => {
-    if (input.signal.aborted) return;
-    restoredY = window.scrollY;
-    historyRestore = undefined;
-    input.abort();
-  });
+  historyRestore = watchReaderInput(finishHistoryRestore);
+  document.addEventListener('scrollend', finishHistoryRestore, { signal: historyRestore.signal });
 });
 
 window.addEventListener('scroll', event => {
