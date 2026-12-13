@@ -1,17 +1,21 @@
-let tracked = new Set();
+const tracked = new Map();
 let pendingScroll;
 let timer;
 let restoredY;
 
 function track(bookmarks) {
-  tracked = new Set(bookmarks.map(bookmarkKey));
-  if (pendingScroll && !isTracked(pendingScroll.url)) {
+  tracked.clear();
+  for (const bookmark of bookmarks) {
+    if (bookmark.fuzzyURL) tracked.set(bookmark.fuzzyURL, bookmarkKey(bookmark));
+    tracked.set(bookmark.url, bookmarkKey(bookmark));
+  }
+  if (pendingScroll && keyForPage(pendingScroll.url) !== pendingScroll.key) {
     cancelPendingScroll();
   }
 }
 
-function isTracked(url) {
-  return tracked.has(url) || tracked.has(bookmarkFolder(url));
+function keyForPage(url) {
+  return tracked.get(url) ?? tracked.get(bookmarkFolder(url));
 }
 
 function cancelPendingScroll() {
@@ -19,11 +23,18 @@ function cancelPendingScroll() {
   pendingScroll = undefined;
 }
 
-function saveProgress() {
+async function saveProgress() {
   if (!pendingScroll) return;
-  chrome.runtime.sendMessage(pendingScroll);
+  const update = pendingScroll;
   cancelPendingScroll();
+  await chrome.runtime.sendMessage(update);
 }
+
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (message.type !== 'flush') return;
+  saveProgress().then(respond, () => respond());
+  return true;
+});
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.bookmarks) {
@@ -32,12 +43,31 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 chrome.storage.local.get('bookmarks').then(({ bookmarks = [] }) => track(bookmarks));
 
-window.addEventListener('scroll', () => {
+const loading = new AbortController();
+let readerInput = false;
+let readerScrolled = false;
+for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) {
+  window.addEventListener(type, event => {
+    if (event.isTrusted) readerInput = true;
+  }, { capture: true, passive: true, signal: loading.signal });
+}
+
+window.addEventListener('scroll', event => {
+  if (!readerInput && document.readyState !== 'complete') return;
+  if (readerInput) readerScrolled = true;
   if (window.scrollY === restoredY) return;
   restoredY = undefined;
   const url = location.href;
-  if (!isTracked(url)) return;
-  pendingScroll = { type: 'progress', url, scrollY: window.scrollY };
+  const key = keyForPage(url);
+  if (!key) return;
+  // A page exit can flush a newer scroll before another tab's timer fires.
+  pendingScroll = {
+    type: 'progress',
+    key,
+    url,
+    scrollY: window.scrollY,
+    scrolledAt: performance.timeOrigin + event.timeStamp,
+  };
   clearTimeout(timer);
   timer = setTimeout(saveProgress, 500);
 });
@@ -49,12 +79,12 @@ document.addEventListener('visibilitychange', () => {
 async function resumeReading() {
   const url = location.href;
   const top = await chrome.runtime.sendMessage({ type: 'loaded' });
-  if (Number.isFinite(top) && location.href === url) {
+  loading.abort();
+  if (!readerScrolled && Number.isFinite(top) && location.href === url) {
     cancelPendingScroll();
     window.scrollTo({ top, behavior: 'instant' });
     restoredY = window.scrollY;
   }
 }
 
-if (document.readyState === 'complete') resumeReading();
-else window.addEventListener('load', resumeReading, { once: true });
+window.addEventListener('load', resumeReading, { once: true });

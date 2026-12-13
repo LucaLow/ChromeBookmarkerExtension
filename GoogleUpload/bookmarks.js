@@ -4,7 +4,7 @@ function bookmarkFolder(url) {
 }
 
 function bookmarkKey(bookmark) {
-  return bookmark.fuzzyURL || bookmark.url;
+  return bookmark.id ?? bookmark.url;
 }
 
 function matchesPage(bookmark, url) {

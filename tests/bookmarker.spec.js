@@ -317,3 +317,17 @@ test('a stale popup cannot delete a replacement bookmark', async ({ popup, conte
   await expect(popup.getByRole('link')).toHaveAttribute('href', site.nextChapter);
   expect((await bookmarks(other))[0]).toMatchObject({ url: site.nextChapter, scrollY: 400 });
 });
+
+test('a click without scrolling while a page loads still restores the bookmark', async ({ popup, context, site }) => {
+  await save(popup, await context.newPage(), site.chapter + '?illustrated', 710);
+  site.pauseImage();
+  const opened = context.waitForEvent('page');
+  await popup.getByRole('link', { name: 'Reading' }).click();
+  const resumed = await opened;
+  await site.paused;
+  await resumed.waitForLoadState('domcontentloaded');
+  await resumed.mouse.click(100, 100);
+  site.release();
+  await resumed.waitForLoadState();
+  await expect.poll(() => resumed.evaluate(() => scrollY)).toBe(710);
+});

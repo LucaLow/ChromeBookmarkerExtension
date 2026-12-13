@@ -70,8 +70,13 @@ document.addEventListener('DOMContentLoaded', () => {
       link.href = bookmark.url;
       link.textContent = bookmark.title;
       link.title = bookmark.url;
-      link.addEventListener('click', (e) => {
+      link.addEventListener('click', async (e) => {
         e.preventDefault();
+        const tab = state.currentTab;
+        if (tab?.url && matchesPage(bookmark, tab.url)) {
+          // The active tab can predate installation or block content scripts.
+          await chrome.tabs.sendMessage(tab.id, { type: 'flush' }).catch(() => {});
+        }
         runCommand({ type: 'resume', key });
       });
 

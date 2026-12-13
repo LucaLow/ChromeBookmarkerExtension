@@ -46,9 +46,9 @@ BookMarker is a Chrome extension that upgrades your bookmarks so they remember *
 BookMarker groups pages by folder. For example, `example.com/book/one` and `example.com/book/two` share one bookmark. As you read the next chapter, the bookmark keeps its title and updates its URL and position.
 
 1. The popup captures the active tab's URL and scroll position. It sends changes to the extension's service worker.
-2. The content script reports progress after you stop scrolling for half a second. It also sends any pending update when you hide or leave the page.
-3. The worker applies each change to the latest bookmarks in `chrome.storage.local`. Renaming a bookmark changes only the title.
-4. When you click a bookmark, the worker opens a new tab and saves its destination and position in `chrome.storage.session` under that tab's ID. Only that tab can restore the position, and only if the URL matches. The request expires when the content script claims it or you close the tab.
+2. The content script saves progress half a second after you stop scrolling. It also saves pending progress when you leave the page or resume the bookmark from that tab.
+3. The worker uses the time of each scroll to keep the latest position across tabs. It saves bookmarks in `chrome.storage.local`. Renaming a bookmark changes only the title.
+4. When you click a bookmark, the worker opens a new tab and saves its destination and position in `chrome.storage.session` under that tab's ID. Only that tab can restore the position, and only if the URL matches. If you scroll before the page finishes loading, BookMarker keeps your new position. The request expires when the content script claims it or you close the tab.
 
 ---
 

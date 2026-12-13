@@ -32,15 +32,16 @@ async function handleCommand(command, sender) {
       if (bookmarks.some(b => matchesPage(b, command.bookmark.url))) {
         return { bookmarks, message: 'Already bookmarked.' };
       }
-      bookmarks.push(command.bookmark);
+      bookmarks.push({ ...command.bookmark, id: crypto.randomUUID() });
       break;
-    case 'progress': {
-      const current = bookmarks.find(b => matchesPage(b, command.url));
-      if (!current) return;
-      current.url = command.url;
-      current.scrollY = command.scrollY;
+    case 'progress':
+      if (command.scrolledAt <= bookmark.scrolledAt) return;
+      // Preserve the original key of a pre-ID bookmark as it moves between chapters.
+      if (bookmark.url !== command.url) bookmark.id ??= bookmark.url;
+      bookmark.url = command.url;
+      bookmark.scrollY = command.scrollY;
+      bookmark.scrolledAt = command.scrolledAt;
       break;
-    }
     case 'rename':
       bookmark.title = command.title;
       break;
