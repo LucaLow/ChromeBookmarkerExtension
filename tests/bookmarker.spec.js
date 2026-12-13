@@ -331,3 +331,55 @@ test('a click without scrolling while a page loads still restores the bookmark',
   await resumed.waitForLoadState();
   await expect.poll(() => resumed.evaluate(() => scrollY)).toBe(710);
 });
+
+test('legacy page and folder bookmarks at the same URL stay independent', async ({ popup, context, site }) => {
+  const first = { title: 'First', url: site.chapter, scrollY: 330 };
+  const second = {
+    title: 'Second', url: site.chapter, scrollY: 1190, fuzzyURL: new URL(site.chapter).host + '/book/',
+  };
+  await popup.evaluate(bookmarks => chrome.storage.local.set({ bookmarks }), [first, second]);
+  await popup.reload();
+  const opened = context.waitForEvent('page');
+  await popup.getByRole('link', { name: 'Second' }).click();
+  const resumed = await opened;
+  await expect.poll(() => resumed.evaluate(() => scrollY)).toBe(1190);
+  await resumed.goto(site.nextChapter);
+  await scrollPage(resumed, 1750);
+  await expect.poll(() => bookmarks(popup)).toMatchObject([
+    first, { title: 'Second', url: site.nextChapter, scrollY: 1750 },
+  ]);
+
+  await popup.getByRole('button', { name: 'Actions for Second' }).click();
+  await popup.getByRole('button', { name: 'Edit' }).click();
+  await popup.getByRole('textbox', { name: 'Bookmark title' }).fill('Folder');
+  await popup.getByRole('textbox', { name: 'Bookmark title' }).press('Enter');
+  await popup.getByRole('button', { name: 'Actions for Folder' }).click();
+  await popup.getByRole('button', { name: 'Delete' }).click();
+  await expect.poll(() => bookmarks(popup)).toMatchObject([first]);
+});
+
+test('a client-side route change saves progress on both bookmarks', async ({ popup, context, site }) => {
+  const page = await context.newPage();
+  await save(popup, page, site.article, 120);
+  await save(popup, page, site.chapter, 770);
+  await scrollPage(page, 1450);
+  await page.evaluate(url => history.pushState({}, '', url), site.article);
+  await scrollPage(page, 1800);
+  await expect.poll(() => bookmarks(popup)).toMatchObject([
+    { url: site.article, scrollY: 1800 }, { url: site.chapter, scrollY: 1450 },
+  ]);
+});
+
+test('automatic scroll restoration on reload does not rewind a newer chapter', async ({ popup, context, site }) => {
+  const older = await context.newPage();
+  await save(popup, older, site.chapter, 800);
+  const newer = await context.newPage();
+  await newer.goto(site.nextChapter);
+  await scrollPage(newer, 1900);
+  await expect.poll(async () => (await bookmarks(popup))[0].scrollY).toBe(1900);
+  await older.bringToFront();
+  await older.reload();
+  await expect.poll(() => older.evaluate(() => scrollY)).toBe(800);
+  await older.waitForTimeout(650);
+  expect((await bookmarks(popup))[0]).toMatchObject({ url: site.nextChapter, scrollY: 1900 });
+});
