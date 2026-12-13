@@ -18,17 +18,18 @@ const test = base.extend({
   },
 
   site: async ({}, use) => {
-    let pauseChapter = false;
+    let pausedPath;
     const paused = Promise.withResolvers();
     const release = Promise.withResolvers();
     const server = http.createServer(async (request, response) => {
-      if (pauseChapter && request.url === '/book/one') {
-        pauseChapter = false;
+      if (request.url === pausedPath) {
+        pausedPath = undefined;
         paused.resolve();
         await release.promise;
       }
       response.setHeader('Content-Type', 'text/html');
-      response.end('<!doctype html><title>Reading</title><body style="height: 9000px">Text</body>');
+      const image = request.url.endsWith('?illustrated') ? '<img src="/image.png" width="1" height="1">' : '';
+      response.end(`<!doctype html><title>Reading</title><body style="height: 9000px">Text${image}</body>`);
     });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     const origin = `http://127.0.0.1:${server.address().port}`;
@@ -37,7 +38,8 @@ const test = base.extend({
         chapter: `${origin}/book/one`,
         nextChapter: `${origin}/book/two`,
         article: `${origin}/news/article`,
-        pauseNextChapter() { pauseChapter = true; },
+        pauseNextChapter() { pausedPath = '/book/one'; },
+        pauseImage() { pausedPath = '/image.png'; },
         paused: paused.promise,
         release: release.resolve,
       });
@@ -142,10 +144,7 @@ test('an already open chapter tracks a new bookmark in the same folder', async (
 test('navigating away saves the last scroll before the debounce expires', async ({ popup, context, site }) => {
   const page = await context.newPage();
   await save(popup, page, site.chapter, 100);
-  await page.evaluate(() => new Promise(resolve => {
-    addEventListener('scroll', () => resolve(), { once: true });
-    scrollTo(0, 800);
-  }));
+  await scrollPage(page, 800);
   await page.goto(site.article);
   await expect.poll(async () => (await bookmarks(popup))[0].scrollY).toBe(800);
 });
@@ -221,4 +220,100 @@ test('an existing bookmark resumes once and keeps tracking after restore', async
   await popup.getByRole('button', { name: 'Clear All' }).click();
   await expect(popup.locator('.empty-state')).toBeVisible();
   expect(await bookmarks(popup)).toEqual([]);
+});
+
+async function scrollPage(page, y) {
+  await page.evaluate(y => new Promise(resolve => {
+    addEventListener('scroll', () => resolve(), { once: true });
+    scrollTo(0, y);
+  }), y);
+}
+
+test('an older window cannot rewind a later save on page exit', async ({ popup, context, site }) => {
+  const first = await context.newPage();
+  await save(popup, first, site.chapter, 100);
+  const opened = context.waitForEvent('page');
+  await popup.evaluate(url => chrome.windows.create({ url }), site.nextChapter);
+  const second = await opened;
+  await second.waitForLoadState();
+
+  await scrollPage(first, 810);
+  await scrollPage(second, 1520);
+  await second.goto(site.article);
+  await expect.poll(async () => (await bookmarks(popup))[0].scrollY).toBe(1520);
+  await first.waitForTimeout(650);
+  expect((await bookmarks(popup))[0]).toMatchObject({ url: site.nextChapter, scrollY: 1520 });
+
+  await scrollPage(first, 250);
+  await expect.poll(async () => (await bookmarks(popup))[0]).toMatchObject({
+    url: site.chapter, scrollY: 250,
+  });
+});
+
+test('resume includes an active chapter scroll before its timer fires', async ({ popup, context, site }) => {
+  const page = await context.newPage();
+  await save(popup, page, site.chapter, 100);
+  await page.goto(site.nextChapter);
+  await popup.reload();
+  await popup.locator('.bookmark-item a').waitFor();
+
+  await scrollPage(page, 1650);
+  const opened = context.waitForEvent('page');
+  await popup.locator('.bookmark-item a').evaluate(link => link.click());
+  const resumed = await opened;
+  await expect(resumed).toHaveURL(site.nextChapter);
+  await expect.poll(() => resumed.evaluate(() => scrollY)).toBe(1650);
+});
+
+for (const timing of ['before', 'after']) {
+  test(`a reader's wheel input wins when load completes ${timing} the save`, async ({ popup, context, site }) => {
+    const url = site.chapter + '?illustrated';
+    await save(popup, await context.newPage(), url, 510);
+    site.pauseImage();
+    const opened = context.waitForEvent('page');
+    await popup.getByRole('link', { name: 'Reading' }).click();
+    const resumed = await opened;
+    await site.paused;
+    await resumed.waitForLoadState('domcontentloaded');
+    await resumed.mouse.wheel(0, 1800);
+    await resumed.waitForFunction(() => scrollY > 1000);
+    const position = await resumed.evaluate(() => scrollY);
+    if (timing === 'after') {
+      await expect.poll(async () => (await bookmarks(popup))[0].scrollY).toBe(position);
+    }
+    site.release();
+    await resumed.waitForLoadState();
+    await expect.poll(async () => (await bookmarks(popup))[0].scrollY).toBe(position);
+    await expect.poll(() => popup.evaluate(() => chrome.storage.session.get())).toEqual({});
+    expect(await resumed.evaluate(() => scrollY)).toBe(position);
+  });
+}
+
+test('an action on a saved row targets that row even with duplicate folders', async ({ popup, site }) => {
+  const fuzzyURL = new URL(site.chapter).host + '/book/';
+  const entries = [
+    { title: 'First', url: site.chapter, scrollY: 100, fuzzyURL },
+    { title: 'Second', url: site.nextChapter, scrollY: 200, fuzzyURL },
+  ];
+  await popup.evaluate(bookmarks => chrome.storage.local.set({ bookmarks }), entries);
+  await popup.reload();
+  await popup.getByRole('button', { name: 'Actions for Second' }).click();
+  await popup.getByRole('button', { name: 'Delete' }).click();
+  await expect(popup.getByRole('link')).toHaveCount(1);
+  await expect(popup.getByRole('link')).toHaveText('First');
+});
+
+test('a stale popup cannot delete a replacement bookmark', async ({ popup, context, site }) => {
+  const page = await context.newPage();
+  await save(popup, page, site.chapter, 100);
+  const other = await context.newPage();
+  await other.goto(popup.url());
+  await other.locator('.context-menu-btn').click();
+  await other.getByRole('button', { name: 'Delete' }).click();
+  await other.locator('.empty-state').waitFor();
+  await save(other, page, site.nextChapter, 400);
+  await popup.locator('.context-menu-btn').click();
+  await popup.getByRole('button', { name: 'Delete' }).click();
+  await expect(popup.getByRole('link')).toHaveAttribute('href', site.nextChapter);
+  expect((await bookmarks(other))[0]).toMatchObject({ url: site.nextChapter, scrollY: 400 });
 });
