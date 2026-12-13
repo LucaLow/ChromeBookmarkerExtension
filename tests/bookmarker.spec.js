@@ -436,3 +436,24 @@ test('a full storage area still allows deleting individual older bookmarks', asy
   await popup.getByRole('button', { name: 'Delete' }).click();
   await expect.poll(() => bookmarks(popup)).toMatchObject([{ title: 'First', scrollY: 500 }]);
 });
+
+test('following a table of contents link saves the new section for resume', async ({ popup, context, site }) => {
+  const page = await context.newPage();
+  await save(popup, page, site.chapter, 450);
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend', `
+      <a href="#chapter" style="position:fixed;top:10px">Jump to chapter</a>
+      <h2 id="chapter" style="position:absolute;top:3000px;margin:0">Chapter</h2>
+    `);
+  });
+  await page.getByRole('link', { name: 'Jump to chapter' }).click();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(3000);
+  await expect.poll(async () => (await bookmarks(popup))[0]).toMatchObject({
+    url: site.chapter + '#chapter', scrollY: 3000,
+  });
+  const opened = context.waitForEvent('page');
+  await popup.getByRole('link', { name: 'Reading' }).click();
+  const resumed = await opened;
+  await expect(resumed).toHaveURL(site.chapter + '#chapter');
+  await expect.poll(() => resumed.evaluate(() => scrollY)).toBe(3000);
+});
