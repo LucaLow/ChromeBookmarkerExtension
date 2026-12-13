@@ -29,7 +29,10 @@ const test = base.extend({
       }
       response.setHeader('Content-Type', 'text/html');
       const image = request.url.endsWith('?illustrated') ? '<img src="/image.png" width="1" height="1">' : '';
-      response.end(`<!doctype html><title>Reading</title><body style="height: 9000px">Text${image}</body>`);
+      const smooth = request.url.includes('smooth') ? 'smooth' : 'auto';
+      response.end(`<!doctype html><title>Reading</title><style>html{scroll-behavior:${smooth}}</style>
+        <body style="height: 9000px">Text${image}
+        <h2 id="section" style="position:absolute;top:3000px;margin:0">Section</h2></body>`);
     });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     const origin = `http://127.0.0.1:${server.address().port}`;
@@ -479,3 +482,38 @@ test('smooth Back and Forward leave newer reading progress intact', async ({ pop
   await first.mouse.wheel(0, 500);
   await expect.poll(async () => (await bookmarks(popup))[0].scrollY).toBe(2300);
 });
+
+for (const style of ['instant', 'smooth']) {
+  test(`a real fragment with ${style} scrolling cannot overwrite progress on load or reload`, async ({ popup, context, site }) => {
+    const url = `${site.chapter}/${style}?illustrated#section`;
+    const other = `${site.chapter}/sibling`;
+    const record = {
+      title: 'Saved section', url, scrollY: 3910, fuzzyURL: new URL(url).host + '/book/one/',
+    };
+    await popup.evaluate(b => chrome.storage.local.set({ bookmarks: [b] }), record);
+    await popup.reload();
+    site.pauseImage();
+    const opened = context.waitForEvent('page');
+    await popup.getByRole('link', { name: 'Saved section' }).click();
+    const resumed = await opened;
+    await site.paused;
+    await resumed.waitForFunction(() => scrollY > 500);
+    site.release();
+    await resumed.waitForLoadState();
+    await resumed.waitForTimeout(1200);
+    expect(await resumed.evaluate(() => scrollY)).toBe(3910);
+    expect((await bookmarks(popup))[0]).toMatchObject(record);
+
+    const sibling = await context.newPage();
+    await sibling.goto(other);
+    await scrollPage(sibling, 2200);
+    await expect.poll(async () => (await bookmarks(popup))[0].scrollY).toBe(2200);
+    await resumed.bringToFront();
+    await resumed.reload();
+    await resumed.waitForTimeout(1500);
+    expect((await bookmarks(popup))[0]).toMatchObject({ url: other, scrollY: 2200 });
+    const start = await resumed.evaluate(() => scrollY);
+    await resumed.mouse.wheel(0, 500);
+    await expect.poll(async () => (await bookmarks(popup))[0]).toMatchObject({ url, scrollY: start + 500 });
+  });
+}
