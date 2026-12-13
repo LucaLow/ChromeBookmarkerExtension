@@ -498,6 +498,10 @@ for (const style of ['instant', 'smooth']) {
     const resumed = await opened;
     await site.paused;
     await resumed.waitForFunction(() => scrollY > 500);
+    if (style === 'smooth') {
+      await resumed.mouse.click(500, 250);
+      await resumed.waitForFunction(() => scrollY > 2000);
+    }
     site.release();
     await resumed.waitForLoadState();
     await resumed.waitForTimeout(1200);
