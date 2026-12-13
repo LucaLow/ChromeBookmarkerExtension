@@ -457,3 +457,25 @@ test('following a table of contents link saves the new section for resume', asyn
   await expect(resumed).toHaveURL(site.chapter + '#chapter');
   await expect.poll(() => resumed.evaluate(() => scrollY)).toBe(3000);
 });
+
+test('smooth Back and Forward leave newer reading progress intact', async ({ popup, context, site }) => {
+  const first = await context.newPage();
+  await save(popup, first, site.chapter, 1100);
+  await first.evaluate(() => history.pushState({}, '', '?part=2'));
+  await scrollPage(first, 1800);
+  const second = await context.newPage();
+  await second.goto(site.nextChapter);
+  await scrollPage(second, 3200);
+  await expect.poll(async () => (await bookmarks(popup))[0].scrollY).toBe(3200);
+
+  await first.bringToFront();
+  await first.addStyleTag({ content: 'html { scroll-behavior: smooth }' });
+  for (const [direction, offset] of [['goBack', 1100], ['goForward', 1800]]) {
+    await first[direction]({ waitUntil: 'commit' });
+    await expect.poll(() => first.evaluate(() => scrollY)).toBe(offset);
+    await first.waitForTimeout(650);
+    expect((await bookmarks(popup))[0]).toMatchObject({ url: site.nextChapter, scrollY: 3200 });
+  }
+  await first.mouse.wheel(0, 500);
+  await expect.poll(async () => (await bookmarks(popup))[0].scrollY).toBe(2300);
+});
