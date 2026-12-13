@@ -26,7 +26,7 @@ Search by title, chapter or site. Use the three dots to rename or delete one ent
 
 Both optional features start off. **Find my place when a page changes** uses a local fingerprint of a nearby paragraph and falls back to the saved pixel position if it can’t find one unique match. Turning it off removes stored fingerprints.
 
-**Chrome Sync** shares addresses, titles, IDs, times and progress using Chrome’s sync storage. Enable it on each participating device. Deletions propagate while sync is on. BookMarker remembers up to 512 recent deletions. A device that misses more can bring back older bookmarks. Disabling sync leaves existing copies in place. Check Settings for errors if the library exceeds Chrome’s limits. A successful local check does not confirm delivery to a second browser.
+**Chrome Sync** shares addresses, titles, IDs, times and progress using Chrome’s sync storage. Enable it on each participating device. Deletions propagate while sync is on. After sync, BookMarker remembers up to 512 recent deletions. Additional pending records can remain locally while sync is off or fails. A device that misses more can bring back older bookmarks. Disabling sync leaves existing copies in place. Check Settings for errors if the library exceeds Chrome’s limits. A successful local check does not confirm delivery to a second browser.
 
 **Export bookmarks** creates a private JSON file. **Import bookmarks** merges a backup, preserving newer progress. Backups and sync support HTTP and HTTPS addresses without embedded login details. They exclude paragraph fingerprints and icons. The extension has no advertising or analytics code. See the [privacy policy](PrivacyPolicy.md).
 
