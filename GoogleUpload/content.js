@@ -69,12 +69,13 @@ let readerScrolled = false;
 const loading = watchReaderInput(() => { readerInput = true; });
 
 let historyRestore;
-window.addEventListener('popstate', () => {
+window.navigation?.addEventListener('currententrychange', event => {
+  if (event.navigationType !== 'traverse') return;
   saveProgress();
   historyRestore?.abort();
   const input = watchReaderInput(() => { historyRestore = undefined; });
   historyRestore = input;
-  // Chrome restores the offset after popstate and can emit scroll on either side of the next frame.
+  // Chrome can report the restored offset before or after the next animation frame.
   requestAnimationFrame(() => {
     if (input.signal.aborted) return;
     restoredY = window.scrollY;
