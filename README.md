@@ -35,122 +35,34 @@ BookMarker is a Chrome extension that upgrades your bookmarks so they remember *
     - Bookmark deleted
     - All bookmarks cleared
 
-- **Works on any site**  
-  - Uses host permissions for `<all_urls>` so it can track reading position across the entire web.  
-  - Designed to work with typical article layouts and scroll-based pages.
+- **Supported pages**
+  - BookMarker tracks the main window on pages where Chrome allows the extension to run.
+  - If Chrome blocks access, the popup explains why it cannot save a position.
 
 ---
 
-## How It Works (High-Level)
+## How it works
 
-BookMarker consists of three main parts:
+BookMarker groups pages by folder. For example, `example.com/book/one` and `example.com/book/two` share one bookmark. As you read the next chapter, the bookmark keeps its title and updates its URL and position.
 
-1. **Popup UI (popup.html, popup.js, style.css)**  
-   - The popup shows your saved bookmarks and lets you:
-     - Add a bookmark for the current tab.
-     - Search bookmarks by title.
-     - Edit bookmark titles in place.
-     - Delete individual bookmarks.
-     - Clear all bookmarks at once.
-   - When you click a bookmark in the popup, it:
-     - Creates a new tab with that bookmark’s URL.
-     - Marks in extension storage that a “resume” action is happening (with that URL).
-
-2. **Content script (content.js)**  
-   - Injected on all pages via the Manifest V3 content script configuration.
-   - On page load, it:
-     - Checks if there’s a bookmark associated with the current page (using a “fuzzy” URL representation for matching the base path).
-     - If the page has a bookmark, it attaches a debounced scroll listener that:
-       - Periodically saves the latest `window.scrollY` back into the corresponding bookmark entry.
-     - Checks if the page is being opened as part of a “resume” action:
-       - If so, it reads the saved `scrollY` for that bookmark.
-       - Once the URL matches and the page is ready, it scrolls smoothly back to the stored position.
-       - It then clears the “isResuming” flag from storage.
-
-3. **Chrome storage & permissions**  
-   - Uses `chrome.storage.local` to store:
-     - An array of bookmark objects with:
-       - `url` – full page URL
-       - `title` – page title
-       - `scrollY` – last known vertical scroll position
-       - `favIconUrl` – icon for the page
-       - `fuzzyURL` – stripped/base version of the URL for grouping/matching
-     - An `isResuming` value for handling resume events.
-   - Uses:
-     - `storage` permission to persist data.
-     - `tabs` to read active tab info and open new tabs.
-     - `scripting` (MV3) to inject scripts and read the current scroll position of the active tab.
+1. The popup captures the active tab's URL and scroll position. It sends changes to the extension's service worker.
+2. The content script reports progress after you stop scrolling for half a second. It also sends any pending update when you hide or leave the page.
+3. The worker applies each change to the latest bookmarks in `chrome.storage.local`. Renaming a bookmark changes only the title.
+4. When you click a bookmark, the worker opens a new tab and saves its destination and position in `chrome.storage.session` under that tab's ID. Only that tab can restore the position, and only if the URL matches. The request expires when the content script claims it or you close the tab.
 
 ---
 
-## Project Structure
+## Project structure
 
-```text
-bookmarker/
-├── LICENSE
-├── PrivacyPolicy.md         # Privacy policy for the Chrome Web Store
-├── GoogleUpload.crx         # Packaged extension (exported .crx)
-└── GoogleUpload/
-    ├── content.js           # Content script: scroll tracking & resume logic
-    ├── manifest.json        # Manifest V3 configuration
-    ├── popup.html           # Popup UI layout
-    ├── popup.js             # Popup logic, bookmark management
-    └── style.css            # Popup styling
-```
+The unpacked extension lives in `GoogleUpload/`.
 
-### Key Files
-
-- **manifest.json**
-  - Manifest V3.
-  - Name: `BookMarker`
-  - Description: “Tracks your read position and lets you resume exactly where you left off.”
-  - Declares:
-    - Permissions: `storage`, `tabs`, `scripting`
-    - Host permissions: `<all_urls>`
-    - Action (default popup, title, and icons)
-    - Content script (content.js) on `<all_urls>`
-
-- **popup.html / style.css**
-  - A compact, modern popup optimized for quick interactions:
-    - Search field for bookmarks.
-    - “Bookmark This Page” primary button.
-    - “Clear All” destructive button.
-    - Scrollable list of bookmarks (cards with titles, favicons, and context menus).
-    - Notification area at the bottom for feedback.
-
-- **popup.js**
-  - Maintains in-memory popup state:
-    - Current bookmarks list
-    - Current search query
-    - Current active tab
-  - Functions:
-    - `addBookmark` – reads the current tab’s URL, title, favicon, and live scroll position; creates a bookmark; saves it to storage.
-    - `updateBookmark` – used to rename a bookmark.
-    - `deleteBookmark` – removes a specific bookmark.
-    - `clearBookmarks` – clears all bookmarks.
-    - `render` – updates the bookmark list and button state (e.g., disables “Bookmark This Page” if the page is already bookmarked).
-  - When you click a bookmark:
-    - It stores `isResuming` with the bookmark’s URL in `chrome.storage.local`.
-    - Opens a new tab pointed at that URL.
-
-- **content.js**
-  - Loaded on every page.
-  - On `window.load`:
-    - Defines helper functions for debouncing and for stripping URLs:
-      - `fullURLStrip` – strips protocol and `www` and truncates to the base path.
-      - `partialURLStrip` – strips protocol and `www` but keeps the full path.
-    - Reads bookmarks and `isResuming` from local storage.
-    - If a bookmark for the current page exists:
-      - Attaches a debounced scroll listener that:
-        - Reads `window.scrollY`.
-        - Updates the corresponding bookmark’s `scrollY` and ensures `url` is up-to-date.
-    - If `isResuming` is set:
-      - Finds the bookmark for that URL.
-      - If necessary, navigates to the target URL.
-      - Once on the right page, scrolls smoothly to the stored `scrollY`.
-      - Clears `isResuming` from storage.
-  - Also listens for storage changes:
-    - If bookmarks change and the current page has a bookmark, it (re)attaches the scroll listener.
+| File | Responsibility |
+| --- | --- |
+| `manifest.json` | Manifest V3 permissions, popup, content scripts, and service worker |
+| `popup.html`, `popup.js`, `style.css` | Search, bookmark controls, and notifications |
+| `bookmarks.js` | Shared URL matching and bookmark identity |
+| `background.js` | Bookmark changes and pending resume requests |
+| `content.js` | Scroll tracking and position restoration |
 
 ---
 
@@ -225,7 +137,7 @@ BookMarker is intentionally minimal and privacy-focused:
   - Favicon URL
   - Scroll position (`window.scrollY`) for bookmarked pages
 - **Storage location:**
-  - All data is stored **locally** using Chrome’s `storage.local` API.
+  - Chrome stores bookmarks in `storage.local` and pending resume requests in `storage.session`. Both stay on this device.
 - **No external communication:**
   - The extension does **not** send any data to external servers, third parties, or analytics services.
   - It operates entirely within your browser.
@@ -249,12 +161,26 @@ BookMarker is intentionally minimal and privacy-focused:
 
 - **`<all_urls>` (host permissions)**  
   Required so the content script can:
-  - Run on any page you might bookmark.
+  - Run on sites where Chrome grants the extension access.
   - Monitor scroll position and restore your reading progress.
 
 ---
 
 ## Development
+
+### Run the browser tests
+
+Use Node.js 22 or later. Run these commands in the repository root.
+
+```bash
+npm ci
+npx playwright install chromium
+npm test
+```
+
+The tests load `GoogleUpload/` in temporary Chromium profiles and serve sample pages on the loopback interface. They leave your browser profile and bookmarks untouched.
+
+### Modify the extension
 
 If you want to modify or extend BookMarker:
 
@@ -266,7 +192,7 @@ If you want to modify or extend BookMarker:
      - Extend the data displayed per bookmark.
 
 2. **Edit scroll tracking / resume behavior**
-   - Modify content.js inside GoogleUpload.
+   - Edit `GoogleUpload/content.js` for page behavior, `background.js` for saved state, and `bookmarks.js` for URL matching.
    - Potential customizations:
      - Change how often scroll position is saved (debounce delay).
      - Add special handling for certain sites or page structures.

@@ -2,7 +2,7 @@
 <html>
 <head>
   <title>Bookmarker</title>
-  <meta charset="UTF-8"> <title>Bookmarker</title>
+  <meta charset="UTF-8">
   <link rel="stylesheet" type="text/css" href="style.css">
 </head>
 <body>
@@ -11,12 +11,13 @@
       <input type="text" id="search" placeholder="Search bookmarks...">
     </div>
     <div class="buttons-container">
-      <button id="add-bookmark" class="btn btn-primary">Bookmark This Page</button>
+      <button id="add-bookmark" class="btn btn-primary" disabled>Bookmark This Page</button>
       <button id="clear-bookmarks" class="btn btn-danger">Clear All</button>
     </div>
     <ul id="bookmarks-list"></ul>
-    <div id="notification" class="hidden"></div>
+    <div id="notification" role="status"></div>
   </div>
+  <script src="bookmarks.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

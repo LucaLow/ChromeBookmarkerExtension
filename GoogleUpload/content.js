@@ -1,92 +1,60 @@
-window.addEventListener('load', () => {
-  // --- Utility helpers ---
-  const debounce = (func, delay) => {
-    let timeout;
-    return (...args) => {
-      clearTimeout(timeout);
-      timeout = setTimeout(() => func.apply(this, args), delay);
-    };
-  };
+let tracked = new Set();
+let pendingScroll;
+let timer;
+let restoredY;
 
-
-  // url: https://x.com/hi returns x.com/
-  const fullURLStrip = (url) => {x = url.replace(/^https?:\/\/(www\.)?/, '')
-    return x.substring(0, x.lastIndexOf('/') + 1);
+function track(bookmarks) {
+  tracked = new Set(bookmarks.map(bookmarkKey));
+  if (pendingScroll && !isTracked(pendingScroll.url)) {
+    cancelPendingScroll();
   }
-  
-  // url: https://x.com/hi returns x.com/hi
-  const partialURLStrip = (url) => {return url.replace(/^https?:\/\/(www\.)?/, '')}
-  
-  const stripProtocol = (url) => url.replace(/^https?:\/\/(www\.)?/, '');
+}
 
+function isTracked(url) {
+  return tracked.has(url) || tracked.has(bookmarkFolder(url));
+}
 
-  const currentUrl = window.location.href;
-  const currentUrlWithoutProtocol = partialURLStrip(currentUrl);
+function cancelPendingScroll() {
+  clearTimeout(timer);
+  pendingScroll = undefined;
+}
 
-  let bookmarkScrollListenerAttached = false;
-  let bookmarkScrollHandler = null;
+function saveProgress() {
+  if (!pendingScroll) return;
+  chrome.runtime.sendMessage(pendingScroll);
+  cancelPendingScroll();
+}
 
-  const attachBookmarkScrollListener = () => {
-    if (bookmarkScrollListenerAttached) return;
-
-    const saveBookmarkScroll = () => {
-      const scrollY = window.scrollY;
-      chrome.storage.local.get(['bookmarks'], (data) => {
-        const storedBookmarks = data.bookmarks || [];
-        const updatedBookmarks = storedBookmarks.map(b => (b.fuzzyURL === fullURLStrip(currentUrl) ? { ...b, scrollY: scrollY, url: currentUrl } : b));
-        chrome.storage.local.set({ bookmarks: updatedBookmarks });
-      });
-    };
-
-    bookmarkScrollHandler = debounce(saveBookmarkScroll, 500);
-    window.addEventListener('scroll', bookmarkScrollHandler);
-    bookmarkScrollListenerAttached = true;
-  };
-
-  chrome.storage.local.get(['bookmarks', 'isResuming'], (data) => {
-    const { bookmarks = [], isResuming } = data;
-
-    if (bookmarks.some(b => b.fuzzyURL === fullURLStrip(currentUrl))) {
-      attachBookmarkScrollListener();
-    }
-
-    // --- Resume Logic ---
-    if (!isResuming) return;
-
-    const resumeUrl = isResuming;
-    let scrollY;
-    let targetUrl = resumeUrl;
-    const resumeWithoutProtocol = stripProtocol(resumeUrl);
-
-    if (bookmarks.length) {
-      const bookmark = bookmarks.find(b => b.url === resumeUrl);
-      if (bookmark && targetUrl === resumeUrl) {
-        scrollY = bookmark.scrollY;
-      }
-    }
-
-    if (window.location.href !== targetUrl) {
-      window.location.href = targetUrl;
-    } else if (scrollY !== undefined) {
-      window.scrollTo({
-        top: scrollY,
-        behavior: 'smooth'
-      });
-    }
-
-    chrome.storage.local.remove('isResuming');
-  });
-
-  chrome.storage.onChanged.addListener((changes, areaName) => {
-    // On device compared with google account...
-    if (areaName !== 'local') return;
-
-    if (changes.bookmarks) {
-      const bookmarks = changes.bookmarks.newValue || [];
-      const hasBookmarkForPage = bookmarks.some(b => b.url === currentUrl);
-      if (hasBookmarkForPage) {
-        attachBookmarkScrollListener();
-      }
-    }
-  });
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.bookmarks) {
+    track(changes.bookmarks.newValue || []);
+  }
 });
+chrome.storage.local.get('bookmarks').then(({ bookmarks = [] }) => track(bookmarks));
+
+window.addEventListener('scroll', () => {
+  if (window.scrollY === restoredY) return;
+  restoredY = undefined;
+  const url = location.href;
+  if (!isTracked(url)) return;
+  pendingScroll = { type: 'progress', url, scrollY: window.scrollY };
+  clearTimeout(timer);
+  timer = setTimeout(saveProgress, 500);
+});
+window.addEventListener('pagehide', saveProgress);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) saveProgress();
+});
+
+async function resumeReading() {
+  const url = location.href;
+  const top = await chrome.runtime.sendMessage({ type: 'loaded' });
+  if (Number.isFinite(top) && location.href === url) {
+    cancelPendingScroll();
+    window.scrollTo({ top, behavior: 'instant' });
+    restoredY = window.scrollY;
+  }
+}
+
+if (document.readyState === 'complete') resumeReading();
+else window.addEventListener('load', resumeReading, { once: true });
