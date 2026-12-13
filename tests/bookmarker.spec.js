@@ -376,6 +376,40 @@ test('legacy page and folder bookmarks at the same URL stay independent', async 
   await expect.poll(() => bookmarks(popup)).toMatchObject([{ ...first, scrollY: 1260 }]);
 });
 
+test('a resumed folder keeps its progress across client-side chapters with legacy bookmarks', async ({ popup, context, site }) => {
+  const exact = { title: 'Legacy page', url: site.chapter, scrollY: 330 };
+  const folder = {
+    title: 'Book', url: site.nextChapter, scrollY: 1190, fuzzyURL: new URL(site.chapter).host + '/book/',
+  };
+  await popup.evaluate(bookmarks => chrome.storage.local.set({ bookmarks }), [exact, folder]);
+  await popup.reload();
+  const openBook = async () => {
+    const opened = context.waitForEvent('page');
+    await popup.getByRole('link', { name: 'Book', exact: true }).click();
+    return opened;
+  };
+
+  const page = await openBook();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(1190);
+  await page.evaluate(url => history.pushState({}, '', url), site.chapter);
+  await scrollPage(page, 2940);
+  await expect.poll(() => bookmarks(popup)).toMatchObject([
+    exact, { ...folder, url: site.chapter, scrollY: 2940 },
+  ]);
+
+  const reopened = await openBook();
+  await expect(reopened).toHaveURL(site.chapter);
+  await expect.poll(() => reopened.evaluate(() => scrollY)).toBe(2940);
+  await reopened.goto(site.nextChapter);
+  await scrollPage(reopened, 1750);
+  await expect.poll(() => bookmarks(popup)).toMatchObject([exact, { ...folder, scrollY: 1750 }]);
+  await reopened.evaluate(url => history.pushState({}, '', url), site.chapter);
+  await scrollPage(reopened, 2260);
+  await expect.poll(() => bookmarks(popup)).toMatchObject([
+    exact, { ...folder, url: site.chapter, scrollY: 2260 },
+  ]);
+});
+
 test('a client-side route change saves progress on both bookmarks', async ({ popup, context, site }) => {
   const page = await context.newPage();
   await save(popup, page, site.article, 120);
