@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
-  "name": "BookMarker",
-  "version": "2.0",
-  "description": "Tracks your read position and lets you resume exactly where you left off.",
+  "name": "BookMarker – Save Scroll Position & Resume Reading",
+  "version": "2.1",
+  "description": "Save your scroll position on long articles, documentation and web novels. Close the tab and resume reading where you left off.",
   "permissions": [
     "storage",
     "tabs",
-    "scripting"
+    "scripting",
+    "contextMenus"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -18,7 +19,7 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Resume Reading",
+    "default_title": "BookMarker",
     "default_icon": {
       "16": "icon16.png",
       "48": "icon48.png",
@@ -30,9 +31,25 @@
   },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
+      "matches": [
+        "<all_urls>"
+      ],
       "run_at": "document_start",
-      "js": ["bookmarks.js", "content.js"]
+      "js": [
+        "bookmarks.js",
+        "position.js",
+        "content.js"
+      ]
     }
-  ]
+  ],
+  "short_name": "BookMarker",
+  "options_page": "options.html",
+  "commands": {
+    "save-page": {
+      "suggested_key": {
+        "default": "Alt+Shift+S"
+      },
+      "description": "Save this page and your reading position"
+    }
+  }
 }

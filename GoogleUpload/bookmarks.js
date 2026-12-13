@@ -1,9 +1,32 @@
+// Original bookmarks used a scheme-less string, including any slashes in the query.
+// Keep that matching rule for rows saved before 2.1.
 function bookmarkFolder(url) {
   const path = url.replace(/^https?:\/\/(www\.)?/, '');
   return path.slice(0, path.lastIndexOf('/') + 1);
 }
 
+function bookmarkMode(bookmark) {
+  return bookmark.mode ?? (bookmark.fuzzyURL ? 'book' : 'page');
+}
+
+function pageKey(url) {
+  return url.split('#', 1)[0];
+}
+
+function bookFolder(url) {
+  try {
+    const page = new URL(url);
+    page.search = page.hash = '';
+    page.pathname = page.pathname.slice(0, page.pathname.lastIndexOf('/') + 1);
+    return page.href;
+  } catch {
+    return null;
+  }
+}
+
 function matchesPage(bookmark, url) {
+  if (bookmark.mode === 'page') return pageKey(bookmark.url) === pageKey(url);
+  if (bookmark.mode === 'book') return !!bookmark.fuzzyURL && bookmark.fuzzyURL === bookFolder(url);
   return bookmark.url === url || bookmark.fuzzyURL === bookmarkFolder(url);
 }
 

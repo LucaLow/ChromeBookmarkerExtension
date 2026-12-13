@@ -1,4 +1,7 @@
-const tracked = new Map();
+const pages = new Map();
+const books = new Map();
+const legacy = new Map();
+let textRecovery = false;
 let selected;
 let pendingScroll;
 let timer;
@@ -10,11 +13,17 @@ const pendingResume = chrome.runtime.sendMessage({ type: 'takeResume' }).then(re
 
 function track(bookmarks) {
   if (selected && !bookmarks.some((b, i) => bookmarkId(b, i) === selected.id)) selected = undefined;
-  tracked.clear();
+  pages.clear();
+  books.clear();
+  legacy.clear();
   bookmarks.forEach((bookmark, index) => {
     const id = bookmarkId(bookmark, index);
-    if (bookmark.fuzzyURL) tracked.set(bookmark.fuzzyURL, id);
-    tracked.set(bookmark.url, id);
+    if (bookmark.mode === 'page') pages.set(pageKey(bookmark.url), id);
+    else if (bookmark.mode === 'book') books.set(bookmark.fuzzyURL, id);
+    else {
+      if (bookmark.fuzzyURL) legacy.set(bookmark.fuzzyURL, id);
+      legacy.set(bookmark.url, id);
+    }
   });
   if (pendingScroll && idForPage(pendingScroll.url) !== pendingScroll.id) {
     cancelPendingScroll();
@@ -23,7 +32,9 @@ function track(bookmarks) {
 
 function idForPage(url) {
   if (selected && matchesPage(selected, url)) return selected.id;
-  return tracked.get(url) ?? tracked.get(bookmarkFolder(url));
+  if (!pages.size && !legacy.size && !books.size) return;
+  return pages.get(pageKey(url)) ?? legacy.get(url)
+    ?? (books.size ? books.get(bookFolder(url)) : undefined) ?? legacy.get(bookmarkFolder(url));
 }
 
 function cancelPendingScroll() {
@@ -35,20 +46,35 @@ async function saveProgress() {
   if (!pendingScroll) return;
   const update = pendingScroll;
   cancelPendingScroll();
+  // Wait until the reader stops scrolling before inspecting nearby paragraphs.
+  if (textRecovery && update.url === location.href && update.scrollY === window.scrollY) {
+    update.anchor = capturePosition(true).anchor;
+  }
   await chrome.runtime.sendMessage(update);
 }
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (message.type === 'select' && location.href === message.url) {
+    selected = message;
+    respond();
+    return;
+  }
   if (message.type !== 'flush') return;
   saveProgress().then(respond, () => respond());
   return true;
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes.bookmarks) {
+  if (area !== 'local') return;
+  if (changes.textRecovery) {
+    textRecovery = changes.textRecovery.newValue === true;
+    if (!textRecovery && selected) delete selected.anchor;
+  }
+  if (changes.bookmarks) {
     track(changes.bookmarks.newValue || []);
   }
 });
+chrome.storage.local.get('textRecovery').then(prefs => { textRecovery = prefs.textRecovery === true; });
 readBookmarks().then(track);
 
 let scrolling = false;
@@ -117,8 +143,8 @@ window.addEventListener('scroll', event => {
   pendingScroll = {
     type: 'progress',
     id,
-    url,
-    scrollY: window.scrollY,
+    ...capturePosition(),
+    chapterTitle: document.title,
     scrolledAt: performance.timeOrigin + event.timeStamp,
   };
   clearTimeout(timer);
@@ -149,7 +175,7 @@ window.addEventListener('load', async () => {
   cancelPendingScroll();
   const restore = () => {
     if (!selected || location.href !== selected.url) return;
-    window.scrollTo({ top: selected.scrollY, behavior: 'instant' });
+    window.scrollTo({ top: restorePosition(selected), behavior: 'instant' });
     restoredY = window.scrollY;
   };
   restore();

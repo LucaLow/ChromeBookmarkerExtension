@@ -2,7 +2,7 @@
   "name": "bookmarker-extension",
   "private": true,
   "scripts": {
-    "test": "playwright test --workers=1"
+    "test": "node --test --test-concurrency=1 tests/*.test.cjs && playwright test --workers=1 \".*[.]spec[.]js$\""
   },
   "devDependencies": {
     "@playwright/test": "1.64.0"

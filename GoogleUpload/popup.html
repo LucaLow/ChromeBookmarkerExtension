@@ -1,23 +1,165 @@
-<!DOCTYPE html>
-<html>
+<!doctype html>
+<html lang="en">
 <head>
-  <title>Bookmarker</title>
-  <meta charset="UTF-8">
-  <link rel="stylesheet" type="text/css" href="style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BookMarker</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="bookmarks.js" defer></script>
+  <script src="popup.js" defer></script>
 </head>
 <body>
-  <div class="container">
-    <div class="search-container">
-      <input type="text" id="search" placeholder="Search bookmarks...">
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="page" viewBox="0 0 24 24">
+      <path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm8 0v5h5M9 12h6M9 16h4"/>
+    </symbol>
+    <symbol id="book" viewBox="0 0 24 24">
+      <path d="M12 6c-3-2-6-2.5-10-1.5V19c4-1 7-.5 10 1.5 3-2 6-2.5 10-1.5V4.5C18 3.5 15 4 12 6Zm0 0v14.5"/>
+    </symbol>
+    <symbol id="check" viewBox="0 0 24 24">
+      <path d="m4 12 5 5L20 6"/>
+    </symbol>
+    <symbol id="search-icon" viewBox="0 0 24 24">
+      <circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/>
+    </symbol>
+    <symbol id="trash" viewBox="0 0 24 24">
+      <path d="M3.5 6h17M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/>
+    </symbol>
+  </svg>
+
+  <header>
+    <div class="masthead">
+      <h1>
+        <svg class="brand" aria-hidden="true" viewBox="0 0 34 36">
+          <path fill="#246655" d="M4 4a3 3 0 0 1 3-3h20a3 3 0 0 1 3 3v30l-13-7-13 7Z"/>
+          <path d="M17 10q-5-3-9-2v12q4-1 9 2 5-3 9-2V8q-4-1-9 2" fill="#fffdf6"/>
+          <path d="M17 10v12" stroke="#246655" stroke-width="1.5"/>
+          <path fill="#edb76f" d="M21 6v10l2-1.5 2 1.5V6Z"/>
+        </svg>
+        BookMarker
+      </h1>
+      <button id="settings" class="icon-button" aria-label="Settings" title="Settings">
+        <svg aria-hidden="true" viewBox="0 0 24 24">
+          <path d="m9.4 4.4.7-2h3.8l.7 2 2.1 1.2 2.1-.4 1.9 3.3-1.4 1.6v3.8l1.4 1.6-1.9 3.3-2.1-.4-2.1 1.2-.7 2h-3.8l-.7-2-2.1-1.2-2.1.4-1.9-3.3 1.4-1.6v-3.8L3.3 8.5l1.9-3.3 2.1.4Z"/>
+          <circle cx="12" cy="12" r="3.3"/>
+        </svg>
+      </button>
     </div>
-    <div class="buttons-container">
-      <button id="add-bookmark" class="btn btn-primary" disabled>Bookmark This Page</button>
-      <button id="clear-bookmarks" class="btn btn-danger">Clear All</button>
+    <div class="save-options">
+      <div>
+        <button id="save-page" class="action primary" aria-describedby="page-scope" disabled>
+          <svg aria-hidden="true"><use href="#page"/></svg>
+          <span>Save this page</span>
+        </button>
+        <p id="page-scope">Only this page</p>
+      </div>
+      <div>
+        <button id="add-bookmark" class="action" aria-describedby="book-scope" disabled>
+          <svg aria-hidden="true"><use href="#book"/></svg>
+          <span>Track this book</span>
+        </button>
+        <p id="book-scope">Chapters in the same URL folder</p>
+      </div>
     </div>
-    <ul id="bookmarks-list"></ul>
-    <div id="notification" role="status"></div>
-  </div>
-  <script src="bookmarks.js"></script>
-  <script src="popup.js"></script>
+  </header>
+
+  <main>
+    <div id="library-tools" hidden>
+      <div class="library-heading">
+        <h2>Continue reading</h2>
+        <span id="count" role="status"></span>
+        <button id="clear-bookmarks">Clear All</button>
+      </div>
+      <label class="search-field">
+        <svg aria-hidden="true"><use href="#search-icon"/></svg>
+        <input type="search" id="search" aria-label="Search bookmarks"
+               placeholder="Search titles, chapters or sites" autocomplete="off">
+      </label>
+    </div>
+    <ul id="bookmarks-list" aria-label="Bookmarks"></ul>
+  </main>
+
+  <footer>
+    <span>Save a page</span>
+    <kbd id="shortcut">Alt+Shift+S</kbd>
+    <span>or right-click the page</span>
+  </footer>
+
+  <div id="notification" role="status" aria-atomic="true"></div>
+
+  <dialog id="clear-dialog" aria-labelledby="clear-heading" aria-describedby="clear-warning">
+    <h2 id="clear-heading">Delete all bookmarks?</h2>
+    <p id="clear-warning">This permanently removes every saved page, book and reading position from BookMarker.</p>
+    <form method="dialog">
+      <button id="cancel-clear" class="action" autofocus>Cancel</button>
+      <button id="confirm-clear" class="action danger" value="clear">Delete all</button>
+    </form>
+  </dialog>
+
+  <template id="bookmark-row">
+    <li class="bookmark-item">
+      <span class="mode-icon"><svg aria-hidden="true"><use/></svg></span>
+      <div class="details">
+        <a dir="auto"></a>
+        <input type="text" class="edit-input" aria-label="Bookmark title" dir="auto" hidden>
+        <div class="chapter" dir="auto" hidden></div>
+        <div class="metadata">
+          <span class="mode"></span>
+          <span class="site"></span>
+          <time hidden></time>
+        </div>
+      </div>
+      <div class="progress" hidden>
+        <span><strong></strong> of page</span>
+        <progress aria-label="Page progress" max="100"></progress>
+      </div>
+      <button class="context-menu-btn icon-button" title="Bookmark actions">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/>
+        </svg>
+      </button>
+      <div class="context-menu" popover>
+        <button class="edit">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="m4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1Zm10-10 4 4"/>
+          </svg>
+          Edit
+        </button>
+        <button class="delete">
+          <svg aria-hidden="true"><use href="#trash"/></svg>
+          Delete
+        </button>
+      </div>
+    </li>
+  </template>
+
+  <template id="getting-started">
+    <li class="empty-state">
+      <svg class="illustration" viewBox="0 0 154 96" aria-hidden="true">
+        <circle cx="77" cy="45" r="41" fill="#f6ecd6"/>
+        <ellipse cx="77" cy="82" rx="65" ry="5" fill="#e5e9dc"/>
+        <g stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path fill="#42806c" d="M19 34q32-6 58 10 26-16 58-10l6 43q-34-6-60 5h-8Q47 71 13 77Z"/>
+          <path fill="#fffdf6" d="M24 26q32-2 53 16 21-18 53-16l5 45q-34-4-58 9-24-13-58-9Z"/>
+          <path fill="#fffdf6" d="M32 19q28 1 45 22 17-21 45-22l5 45q-30 0-50 16-20-16-50-16Z"/>
+          <path d="M77 41v39" fill="none"/>
+          <path d="M41 32q14 3 25 13M40 42q14 3 25 12M39 52q9 1 17 6M89 45q11-10 24-13M89 54q11-9 25-12M89 63q9-7 17-9"
+                fill="none" stroke="#adbfad"/>
+          <path d="M99 25q6-3 13-4l3 34-7-4-6 7Z" fill="#edb76f"/>
+          <path d="m73 22-5-8m15 8 5-8m-10 5V8M16 7v12m-6-6h12m117 6v8m-4-4h8" stroke="#b77735"/>
+        </g>
+      </svg>
+      <h2>No bookmarks yet</h2>
+      <p>Save a page above. BookMarker updates your place as you read. Come back and click a title to resume.</p>
+    </li>
+  </template>
+
+  <template id="no-results">
+    <li class="empty-state">
+      <svg aria-hidden="true"><use href="#search-icon"/></svg>
+      <h2>No matching bookmarks</h2>
+      <p>Try a different title, chapter or site.</p>
+    </li>
+  </template>
 </body>
 </html>

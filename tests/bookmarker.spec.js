@@ -19,6 +19,8 @@ const test = base.extend({
 
   site: async ({}, use) => {
     let pausedPath;
+    let essayShift = 0;
+    let duplicate = false;
     const paused = Promise.withResolvers();
     const release = Promise.withResolvers();
     const server = http.createServer(async (request, response) => {
@@ -28,6 +30,12 @@ const test = base.extend({
         await release.promise;
       }
       response.setHeader('Content-Type', 'text/html');
+      if (request.url === '/essay') {
+        response.end(`<!doctype html><title>Essay</title><style>body{margin:0;height:12000px}p{margin:0;height:260px}</style>
+          <div style="height:${essayShift}px"></div>` +
+          Array.from({ length: duplicate ? 40 : 20 }, (_, i) => `<p>Paragraph ${i % 20} on tides along a quiet stretch of coast.</p>`).join(''));
+        return;
+      }
       const image = request.url.endsWith('?illustrated') ? '<img src="/image.png" width="1" height="1">' : '';
       const smooth = request.url.includes('smooth') ? 'smooth' : 'auto';
       response.end(`<!doctype html><title>Reading</title><style>html{scroll-behavior:${smooth}}</style>
@@ -41,6 +49,8 @@ const test = base.extend({
         chapter: `${origin}/book/one`,
         nextChapter: `${origin}/book/two`,
         article: `${origin}/news/article`,
+        essay: `${origin}/essay`,
+        shiftEssay(pixels, repeat = false) { essayShift = pixels; duplicate = repeat; },
         pauseNextChapter() { pausedPath = '/book/one'; },
         pauseImage() { pausedPath = '/image.png'; },
         paused: paused.promise,
@@ -221,6 +231,7 @@ test('an existing bookmark resumes once and keeps tracking after restore', async
   await resumed.evaluate(() => scrollTo(0, 620));
   await expect.poll(async () => (await bookmarks(popup))[0].scrollY).toBe(620);
   await popup.getByRole('button', { name: 'Clear All' }).click();
+  await popup.locator('#confirm-clear').click();
   await expect(popup.locator('.empty-state')).toBeVisible();
   expect(await bookmarks(popup)).toEqual([]);
 });
@@ -600,3 +611,170 @@ for (const style of ['instant', 'smooth']) {
     await expect.poll(async () => (await bookmarks(popup))[0]).toMatchObject({ url, scrollY: start + 500 });
   });
 }
+
+async function savePage(popup, page, url, y) {
+  await page.goto(url);
+  await page.evaluate(y => scrollTo(0, y), y);
+  await page.bringToFront();
+  await popup.reload();
+  await popup.locator('#save-page').click();
+  await expect.poll(() => bookmarks(popup)).toContainEqual(expect.objectContaining({
+    mode: 'page', url, scrollY: y,
+  }));
+}
+
+test('single-page saves stay separate across articles, queries and fragment jumps', async ({ popup, site, context }) => {
+  const page = await context.newPage();
+  await savePage(popup, page, site.chapter, 400);
+  await savePage(popup, page, site.nextChapter, 1400);
+  await savePage(popup, page, site.nextChapter + '?edition=2', 2200);
+  await page.goto(site.chapter + '#heading');
+  await scrollPage(page, 4148);
+  await popup.reload();
+  await expect(popup.locator('#save-page')).toHaveText('Page saved');
+  await expect(popup.locator('.bookmark-item a').first()).toHaveAttribute('href', site.chapter + '#heading');
+  await expect(popup.locator('progress').first()).toHaveAttribute('value', '50');
+  expect(await bookmarks(popup)).toMatchObject([
+    { url: site.chapter + '#heading', scrollY: 4148, progress: 50 },
+    { url: site.nextChapter, scrollY: 1400 }, { url: site.nextChapter + '?edition=2', scrollY: 2200 },
+  ]);
+  expect(await popup.evaluate(() => chrome.storage.sync.get(null))).toEqual({});
+  await popup.locator('#clear-bookmarks').click();
+  await popup.locator('#cancel-clear').click();
+  expect(await bookmarks(popup)).toHaveLength(3);
+});
+
+test('a page and a book at one URL have independent positions and a searchable current chapter', async ({ popup, context, site }) => {
+  const page = await context.newPage();
+  await savePage(popup, page, site.chapter, 180);
+  await popup.locator('#add-bookmark').click();
+  await expect(popup.locator('[data-mode="book"]')).toHaveCount(1);
+  await scrollPage(page, 670);
+  await expect.poll(() => bookmarks(popup)).toMatchObject([{ scrollY: 180 }, { scrollY: 670 }]);
+  await popup.locator('[data-mode="book"] .context-menu-btn').click();
+  await popup.getByRole('button', { name: 'Edit' }).click();
+  await popup.getByRole('textbox', { name: 'Bookmark title' }).fill('The coast');
+  await popup.getByRole('textbox', { name: 'Bookmark title' }).press('Enter');
+  await expect(popup.getByRole('link', { name: 'The coast' })).toBeVisible();
+  const next = site.nextChapter + '?ref=https://example.org/news/';
+  await page.goto(next);
+  await page.evaluate(() => { document.title = 'A new tide'; });
+  await scrollPage(page, 2500);
+  await popup.reload();
+  await popup.locator('#search').fill('tide');
+  await expect(popup.locator('.chapter')).toHaveText('A new tide');
+  await expect(popup.locator('.bookmark-item a')).toHaveText('The coast');
+  await page.goto(site.article);
+  await scrollPage(page, 3333);
+  await page.goto(site.chapter);
+  expect(await bookmarks(popup)).toMatchObject([
+    { url: site.chapter, scrollY: 180 },
+    { url: next, title: 'The coast', chapterTitle: 'A new tide', scrollY: 2500 },
+  ]);
+  await popup.locator('#search').fill('');
+  const opened = context.waitForEvent('page');
+  await popup.locator('[data-mode="page"] a').click();
+  const resumed = await opened;
+  await expect.poll(() => resumed.evaluate(() => scrollY)).toBe(180);
+});
+
+async function settingsPage(popup, context) {
+  const opening = context.waitForEvent('page');
+  await popup.locator('#settings').click();
+  const settings = await opening;
+  await expect(settings.locator('#text-recovery')).toBeEnabled();
+  return settings;
+}
+
+test('optional recovery follows a moved paragraph and forgets fingerprints when switched off', async ({ popup, context, site }) => {
+  const page = await context.newPage();
+  await savePage(popup, page, site.essay, 350);
+  expect((await bookmarks(popup))[0]).not.toHaveProperty('anchor');
+  const settings = await settingsPage(popup, context);
+  await expect(settings.locator('#text-recovery')).not.toBeChecked();
+  await expect(settings.locator('#sync-enabled')).not.toBeChecked();
+  await settings.locator('#text-recovery').check();
+  await expect(settings.locator('#text-recovery')).toBeEnabled();
+  await page.bringToFront();
+  await scrollPage(page, 1500);
+  await expect.poll(async () => (await bookmarks(popup))[0].anchor?.fingerprint).toBeTruthy();
+  expect(JSON.stringify(await bookmarks(popup))).not.toContain('quiet stretch');
+  site.shiftEssay(520);
+  const opening = context.waitForEvent('page');
+  await popup.locator('.bookmark-item a').click();
+  const resumed = await opening;
+  await expect.poll(() => resumed.evaluate(() => scrollY)).toBe(2020);
+  site.shiftEssay(520, true);
+  const next = context.waitForEvent('page');
+  await popup.locator('.bookmark-item a').click();
+  const ambiguous = await next;
+  await expect.poll(() => ambiguous.evaluate(() => scrollY)).toBe(1500);
+  await settings.locator('#text-recovery').uncheck();
+  await expect.poll(async () => (await bookmarks(popup))[0]).not.toHaveProperty('anchor');
+  await scrollPage(resumed, 2670);
+  await expect.poll(async () => (await bookmarks(popup))[0].scrollY).toBe(2670);
+  expect((await bookmarks(popup))[0]).not.toHaveProperty('anchor');
+});
+
+test('a real backup round trip merges once and explicit sync never sends local anchors', async ({ popup, context, site }) => {
+  const page = await context.newPage();
+  await savePage(popup, page, site.article, 1300);
+  await popup.evaluate(async () => {
+    const { bookmarks } = await chrome.storage.local.get('bookmarks');
+    bookmarks[0].anchor = { fingerprint: 'private', offset: 1 };
+    await chrome.storage.local.set({ bookmarks });
+  });
+  const settings = await settingsPage(popup, context);
+  const downloaded = settings.waitForEvent('download');
+  await settings.locator('#export-bookmarks').click();
+  const file = await downloaded;
+  const filename = await file.path();
+  const backup = JSON.parse(require('node:fs').readFileSync(filename, 'utf8'));
+  expect(backup.bookmarks[0]).not.toHaveProperty('anchor');
+  await popup.locator('#clear-bookmarks').click();
+  await popup.locator('#confirm-clear').click();
+  await expect.poll(() => bookmarks(popup)).toHaveLength(0);
+  for (const added of [1, 0]) {
+    await settings.locator('#import-file').setInputFiles(filename);
+    await expect(settings.locator('#status')).toContainText('Imported ' + added);
+  }
+  expect(await bookmarks(popup)).toMatchObject(backup.bookmarks);
+  expect(await bookmarks(popup)).toHaveLength(1);
+  expect(await popup.evaluate(() => chrome.storage.sync.get(null))).toEqual({});
+  await settings.locator('#sync-enabled').check();
+  await expect(settings.locator('#sync-status')).toContainText('Last checked');
+  const remote = () => popup.evaluate(async () => Object.values(await chrome.storage.sync.get(null)));
+  await expect.poll(remote).toMatchObject([{ url: site.article, scrollY: 1300 }]);
+  expect((await remote())[0]).not.toHaveProperty('anchor');
+  await settings.locator('#sync-enabled').uncheck();
+  await expect(settings.locator('#sync-actions')).toBeHidden();
+  await popup.reload();
+  await popup.locator('#clear-bookmarks').click();
+  await popup.locator('#confirm-clear').click();
+  await expect.poll(() => bookmarks(popup)).toHaveLength(0);
+  expect(await remote()).toMatchObject([{ url: site.article }]);
+});
+
+test('shortcut and page menu use the same save path with a tab-specific result', async ({ context, popup, site }) => {
+  const page = await context.newPage();
+  await page.goto(site.chapter);
+  await scrollPage(page, 1420);
+  const worker = context.serviceWorkers()[0];
+  const registration = await worker.evaluate(async () => ({
+    commands: await chrome.commands.getAll(),
+    shortcut: chrome.commands.onCommand.hasListener(saveWithShortcut),
+    menu: chrome.contextMenus.onClicked.hasListener(saveFromMenu),
+  }));
+  expect(registration.shortcut && registration.menu).toBe(true);
+  expect(registration.commands).toContainEqual(expect.objectContaining({ name: 'save-page', shortcut: expect.any(String) }));
+  for (const mode of ['page', 'book']) {
+    await worker.evaluate(async mode => {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (mode === 'page') await saveWithShortcut('save-page', tab);
+      else await saveFromMenu({ menuItemId: mode, pageUrl: tab.url }, tab);
+    }, mode);
+    await expect.poll(() => bookmarks(popup)).toContainEqual(expect.objectContaining({
+      url: site.chapter, scrollY: 1420, mode,
+    }));
+  }
+});
