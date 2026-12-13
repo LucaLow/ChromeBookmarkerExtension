@@ -9,12 +9,13 @@ const pendingResume = chrome.runtime.sendMessage({ type: 'takeResume' }).then(re
 });
 
 function track(bookmarks) {
-  if (selected && !bookmarks.some(b => b.id === selected.id)) selected = undefined;
+  if (selected && !bookmarks.some((b, i) => bookmarkId(b, i) === selected.id)) selected = undefined;
   tracked.clear();
-  for (const bookmark of bookmarks) {
-    if (bookmark.fuzzyURL) tracked.set(bookmark.fuzzyURL, bookmark.id);
-    tracked.set(bookmark.url, bookmark.id);
-  }
+  bookmarks.forEach((bookmark, index) => {
+    const id = bookmarkId(bookmark, index);
+    if (bookmark.fuzzyURL) tracked.set(bookmark.fuzzyURL, id);
+    tracked.set(bookmark.url, id);
+  });
   if (pendingScroll && idForPage(pendingScroll.url) !== pendingScroll.id) {
     cancelPendingScroll();
   }
@@ -50,16 +51,40 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 readBookmarks().then(track);
 
-const loading = new AbortController();
-let readerInput = false;
-let readerScrolled = false;
-for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) {
-  window.addEventListener(type, event => {
-    if (event.isTrusted) readerInput = true;
-  }, { capture: true, passive: true, signal: loading.signal });
+function watchReaderInput(onInput) {
+  const events = new AbortController();
+  const handleInput = event => {
+    if (!event.isTrusted) return;
+    onInput();
+    events.abort();
+  };
+  for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) {
+    window.addEventListener(type, handleInput, { capture: true, passive: true, signal: events.signal });
+  }
+  return events;
 }
 
+let readerInput = false;
+let readerScrolled = false;
+const loading = watchReaderInput(() => { readerInput = true; });
+
+let historyRestore;
+window.addEventListener('popstate', () => {
+  saveProgress();
+  historyRestore?.abort();
+  const input = watchReaderInput(() => { historyRestore = undefined; });
+  historyRestore = input;
+  // Chrome restores the offset after popstate and can emit scroll on either side of the next frame.
+  requestAnimationFrame(() => {
+    if (input.signal.aborted) return;
+    restoredY = window.scrollY;
+    historyRestore = undefined;
+    input.abort();
+  });
+});
+
 window.addEventListener('scroll', event => {
+  if (historyRestore) return;
   if (!readerInput && document.readyState !== 'complete') return;
   if (readerInput) readerScrolled = true;
   if (window.scrollY === restoredY) return;

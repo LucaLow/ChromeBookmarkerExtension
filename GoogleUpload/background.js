@@ -12,8 +12,19 @@ async function takeResume(sender) {
   const { [key]: resume } = await chrome.storage.session.get(key);
   if (!resume) return;
 
+  if (resume.url === sender.url) {
+    // Remember the chosen row across reloads, but apply its position only once.
+    await chrome.storage.session.set({ [key]: { id: resume.id } });
+    return resume;
+  }
+  if (!resume.url) {
+    const { bookmarks = [] } = await chrome.storage.local.get('bookmarks');
+    const selected = bookmarks.find((b, i) => bookmarkId(b, i) === resume.id);
+    if (selected && matchesPage(selected, sender.url)) {
+      return { id: resume.id, url: sender.url };
+    }
+  }
   await chrome.storage.session.remove(key);
-  if (resume.url === sender.url) return resume;
 }
 
 async function handleCommand(command, sender) {
@@ -21,22 +32,24 @@ async function handleCommand(command, sender) {
 
   const { bookmarks = [] } = await chrome.storage.local.get('bookmarks');
   if (command.type === 'identify') {
-    const legacy = bookmarks.filter(b => !b.id);
-    if (legacy.length) {
-      for (const entry of legacy) entry.id = crypto.randomUUID();
-      await chrome.storage.local.set({ bookmarks });
+    if (bookmarks.every(b => b.id)) return { bookmarks };
+    const identified = bookmarks.map(b => b.id ? b : { ...b, id: crypto.randomUUID() });
+    try {
+      await chrome.storage.local.set({ bookmarks: identified });
+      return { bookmarks: identified };
+    } catch {
+      return { bookmarks };
     }
-    return { bookmarks };
   }
 
-  const bookmark = command.id && bookmarks.find(b => b.id === command.id);
+  const bookmark = command.id && bookmarks.find((b, i) => bookmarkId(b, i) === command.id);
   if (!bookmark && command.type !== 'add' && command.type !== 'clear') {
     return { bookmarks, message: 'This bookmark no longer exists.' };
   }
 
   switch (command.type) {
     case 'resume':
-      return openBookmark(bookmark);
+      return openBookmark({ ...bookmark, id: command.id });
     case 'add':
       if (bookmarks.some(b => matchesPage(b, command.bookmark.url))) {
         return { bookmarks, message: 'Already bookmarked.' };

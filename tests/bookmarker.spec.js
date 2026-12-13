@@ -284,7 +284,10 @@ for (const timing of ['before', 'after']) {
     site.release();
     await resumed.waitForLoadState();
     await expect.poll(async () => (await bookmarks(popup))[0].scrollY).toBe(position);
-    await expect.poll(() => popup.evaluate(() => chrome.storage.session.get())).toEqual({});
+    await expect.poll(() => popup.evaluate(async () => {
+      const session = await chrome.storage.session.get();
+      return Object.values(session).some(entry => 'scrollY' in entry);
+    })).toBe(false);
     expect(await resumed.evaluate(() => scrollY)).toBe(position);
   });
 }

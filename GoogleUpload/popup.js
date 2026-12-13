@@ -65,7 +65,7 @@ document.addEventListener('DOMContentLoaded', () => {
       favIcon.className = 'favicon';
       listItem.appendChild(favIcon);
 
-      const { id } = bookmark;
+      const id = bookmark.id ?? bookmarkId(bookmark, state.bookmarks.indexOf(bookmark));
       const link = document.createElement('a');
       link.href = bookmark.url;
       link.textContent = bookmark.title;
