@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BookMarker settings</title>
+  <link rel="icon" href="icon48.png">
+  <link rel="stylesheet" href="options.css">
+  <script defer src="bookmarks.js"></script>
+  <script defer src="library.js"></script>
+  <script defer src="options.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <svg width="30" height="32" aria-hidden="true" viewBox="0 0 34 36">
+          <path fill="#246655" d="M4 4a3 3 0 0 1 3-3h20a3 3 0 0 1 3 3v30l-13-7-13 7Z"/>
+          <path d="M17 10q-5-3-9-2v12q4-1 9 2 5-3 9-2V8q-4-1-9 2" fill="#fffdf6"/>
+          <path d="M17 10v12" stroke="#246655" stroke-width="1.5"/>
+          <path fill="#edb76f" d="M21 6v10l2-1.5 2 1.5V6Z"/>
+        </svg>
+      BookMarker
+    </header>
+    <h1>Settings</h1>
+    <section aria-labelledby="reading">
+      <h2 id="reading">Reading position</h2>
+      <label>
+        <input id="text-recovery" type="checkbox" disabled aria-describedby="recovery-help">
+        Find my place when a page changes
+      </label>
+      <p id="recovery-help">BookMarker saves short fingerprints of nearby text on this device to help find your place after a layout change. Turning this off removes those fingerprints. They stay out of backups and sync.</p>
+    </section>
+    <section aria-labelledby="backup">
+      <h2 id="backup">Back up your bookmarks</h2>
+      <p id="count"></p>
+      <p>Export a JSON file with full web addresses, titles and reading progress. Keep the file private. Importing a backup merges it with your bookmarks and keeps newer progress.</p>
+      <div class="actions">
+        <button id="export-bookmarks" disabled>Export bookmarks</button>
+        <button id="import-bookmarks" class="secondary" disabled>Import bookmarks</button>
+        <input type="file" accept=".json,application/json" id="import-file" hidden>
+      </div>
+    </section>
+    <section aria-labelledby="sync">
+      <h2 id="sync">Read across devices</h2>
+      <p id="sync-help">With sync on, BookMarker shares your bookmarks with Chrome’s sync storage. This includes full web addresses, titles, reading progress, timestamps and bookmark IDs. Bookmarks and deletions merge across devices using the same Google account.</p>
+      <p>Enable Chrome Sync and this setting on each device. Turning this off stops updates here and leaves the copies in Chrome and on your devices in place.</p>
+      <label>
+        <input id="sync-enabled" type="checkbox" disabled aria-describedby="sync-help">
+        Use Chrome Sync on this device
+      </label>
+      <div class="actions" id="sync-actions" hidden>
+        <button class="secondary" id="sync-now" disabled>Sync now</button>
+        <span id="sync-status" role="status"></span>
+      </div>
+    </section>
+    <p id="status" role="status"></p>
+  </main>
+</body>
+</html>

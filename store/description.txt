@@ -1,0 +1,16 @@
+Halfway through a long article? Save the page, close the tab and click its title in BookMarker when you’re ready to continue. The page opens in a new tab at your saved scroll position.
+
+Choose what to remember
+
+• Save this page keeps a separate place for each article, tutorial or documentation page.
+• Track this book follows your latest chapter on sites that keep chapters in the same URL folder. For example, /novel/one and /novel/two share a bookmark. If a site mixes unrelated articles in one folder, choose Save this page.
+• Continue reading puts recent items first. See your progress on the current page, search by title or site, and rename a book without losing the chapter you’re on.
+
+Save from the toolbar, right-click a page or press Alt+Shift+S (Option+Shift+S on Mac). As you scroll, BookMarker updates your place. Click the saved title in BookMarker to resume.
+
+Your bookmarks stay on this device by default. No BookMarker account, ads or in-extension analytics. In Settings you can export or import a JSON backup, opt into Chrome Sync, or let BookMarker match a nearby paragraph when a page changes. Paragraph fingerprints stay on your device.
+
+BookMarker tracks the main page on sites where Chrome lets extensions run. Embedded readers and pages with their own scrolling panels may not restore correctly.
+
+Source code and support
+https://github.com/LucaLow/ChromeBookmarkerExtension
