@@ -2,26 +2,35 @@ importScripts('bookmarks.js');
 
 const resumeKey = tabId => `resume:${tabId}`;
 
-async function openBookmark({ url, scrollY }) {
+async function openBookmark({ id, url, scrollY }) {
   const tab = await chrome.tabs.create({ url });
-  await chrome.storage.session.set({ [resumeKey(tab.id)]: { url, scrollY } });
+  await chrome.storage.session.set({ [resumeKey(tab.id)]: { id, url, scrollY } });
 }
 
-async function takePosition(sender) {
+async function takeResume(sender) {
   const key = resumeKey(sender.tab.id);
   const { [key]: resume } = await chrome.storage.session.get(key);
   if (!resume) return;
 
   await chrome.storage.session.remove(key);
-  if (resume.url === sender.url) return resume.scrollY;
+  if (resume.url === sender.url) return resume;
 }
 
 async function handleCommand(command, sender) {
-  if (command.type === 'loaded') return takePosition(sender);
+  if (command.type === 'takeResume') return takeResume(sender);
 
   const { bookmarks = [] } = await chrome.storage.local.get('bookmarks');
-  const bookmark = command.key && bookmarks.find(b => bookmarkKey(b) === command.key);
-  if (command.key && !bookmark) {
+  if (command.type === 'identify') {
+    const legacy = bookmarks.filter(b => !b.id);
+    if (legacy.length) {
+      for (const entry of legacy) entry.id = crypto.randomUUID();
+      await chrome.storage.local.set({ bookmarks });
+    }
+    return { bookmarks };
+  }
+
+  const bookmark = command.id && bookmarks.find(b => b.id === command.id);
+  if (!bookmark && command.type !== 'add' && command.type !== 'clear') {
     return { bookmarks, message: 'This bookmark no longer exists.' };
   }
 
@@ -35,9 +44,7 @@ async function handleCommand(command, sender) {
       bookmarks.push({ ...command.bookmark, id: crypto.randomUUID() });
       break;
     case 'progress':
-      if (command.scrolledAt <= bookmark.scrolledAt) return;
-      // Preserve the original key of a pre-ID bookmark as it moves between chapters.
-      if (bookmark.url !== command.url) bookmark.id ??= bookmark.url;
+      if (command.scrolledAt <= (bookmark.scrolledAt ?? 0)) return;
       bookmark.url = command.url;
       bookmark.scrollY = command.scrollY;
       bookmark.scrolledAt = command.scrolledAt;

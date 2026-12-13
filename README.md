@@ -47,7 +47,7 @@ BookMarker groups pages by folder. For example, `example.com/book/one` and `exam
 
 1. The popup captures the active tab's URL and scroll position. It sends changes to the extension's service worker.
 2. The content script saves progress half a second after you stop scrolling. It also saves pending progress when you leave the page or resume the bookmark from that tab.
-3. The worker uses the time of each scroll to keep the latest position across tabs. It saves bookmarks in `chrome.storage.local`. Renaming a bookmark changes only the title.
+3. The worker stores bookmarks in `chrome.storage.local` and compares scroll times across tabs. The first time BookMarker reads older bookmarks, it gives each one a unique ID. Entries with the same URL stay separate.
 4. When you click a bookmark, the worker opens a new tab and saves its destination and position in `chrome.storage.session` under that tab's ID. Only that tab can restore the position, and only if the URL matches. If you scroll before the page finishes loading, BookMarker keeps your new position. The request expires when the content script claims it or you close the tab.
 
 ---

@@ -1,20 +1,27 @@
 const tracked = new Map();
+let selected;
 let pendingScroll;
 let timer;
 let restoredY;
 
+const pendingResume = chrome.runtime.sendMessage({ type: 'takeResume' }).then(resume => {
+  if (resume?.id) selected = resume;
+});
+
 function track(bookmarks) {
+  if (selected && !bookmarks.some(b => b.id === selected.id)) selected = undefined;
   tracked.clear();
   for (const bookmark of bookmarks) {
-    if (bookmark.fuzzyURL) tracked.set(bookmark.fuzzyURL, bookmarkKey(bookmark));
-    tracked.set(bookmark.url, bookmarkKey(bookmark));
+    if (bookmark.fuzzyURL) tracked.set(bookmark.fuzzyURL, bookmark.id);
+    tracked.set(bookmark.url, bookmark.id);
   }
-  if (pendingScroll && keyForPage(pendingScroll.url) !== pendingScroll.key) {
+  if (pendingScroll && idForPage(pendingScroll.url) !== pendingScroll.id) {
     cancelPendingScroll();
   }
 }
 
-function keyForPage(url) {
+function idForPage(url) {
+  if (selected?.url === url) return selected.id;
   return tracked.get(url) ?? tracked.get(bookmarkFolder(url));
 }
 
@@ -41,7 +48,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     track(changes.bookmarks.newValue || []);
   }
 });
-chrome.storage.local.get('bookmarks').then(({ bookmarks = [] }) => track(bookmarks));
+readBookmarks().then(track);
 
 const loading = new AbortController();
 let readerInput = false;
@@ -58,12 +65,13 @@ window.addEventListener('scroll', event => {
   if (window.scrollY === restoredY) return;
   restoredY = undefined;
   const url = location.href;
-  const key = keyForPage(url);
-  if (!key) return;
+  const id = idForPage(url);
+  if (pendingScroll && pendingScroll.id !== id) saveProgress();
+  if (!id) return;
   // A page exit can flush a newer scroll before another tab's timer fires.
   pendingScroll = {
     type: 'progress',
-    key,
+    id,
     url,
     scrollY: window.scrollY,
     scrolledAt: performance.timeOrigin + event.timeStamp,
@@ -76,15 +84,17 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) saveProgress();
 });
 
-async function resumeReading() {
-  const url = location.href;
-  const top = await chrome.runtime.sendMessage({ type: 'loaded' });
+window.addEventListener('pageshow', () => {
+  // Chrome can dispatch a scroll for its own history restoration after pageshow.
+  if (!readerScrolled) restoredY = window.scrollY;
+});
+
+window.addEventListener('load', async () => {
+  await pendingResume;
   loading.abort();
-  if (!readerScrolled && Number.isFinite(top) && location.href === url) {
+  if (!readerScrolled && Number.isFinite(selected?.scrollY) && location.href === selected.url) {
     cancelPendingScroll();
-    window.scrollTo({ top, behavior: 'instant' });
+    window.scrollTo({ top: selected.scrollY, behavior: 'instant' });
     restoredY = window.scrollY;
   }
-}
-
-window.addEventListener('load', resumeReading, { once: true });
+}, { once: true });

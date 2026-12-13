@@ -3,10 +3,15 @@ function bookmarkFolder(url) {
   return path.slice(0, path.lastIndexOf('/') + 1);
 }
 
-function bookmarkKey(bookmark) {
-  return bookmark.id ?? bookmark.url;
-}
-
 function matchesPage(bookmark, url) {
   return bookmark.url === url || bookmark.fuzzyURL === bookmarkFolder(url);
+}
+
+async function readBookmarks() {
+  const { bookmarks = [] } = await chrome.storage.local.get('bookmarks');
+  if (bookmarks.every(b => b.id)) return bookmarks;
+
+  const result = await chrome.runtime.sendMessage({ type: 'identify' });
+  if (!result.bookmarks) throw new Error(result.message);
+  return result.bookmarks;
 }

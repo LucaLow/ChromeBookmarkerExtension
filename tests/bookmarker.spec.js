@@ -339,6 +339,14 @@ test('legacy page and folder bookmarks at the same URL stay independent', async 
   };
   await popup.evaluate(bookmarks => chrome.storage.local.set({ bookmarks }), [first, second]);
   await popup.reload();
+  const firstTab = context.waitForEvent('page');
+  await popup.getByRole('link', { name: 'First' }).click();
+  const exact = await firstTab;
+  await expect.poll(() => exact.evaluate(() => scrollY)).toBe(330);
+  await scrollPage(exact, 650);
+  await expect.poll(() => bookmarks(popup)).toMatchObject([{ ...first, scrollY: 650 }, second]);
+  await exact.close();
+
   const opened = context.waitForEvent('page');
   await popup.getByRole('link', { name: 'Second' }).click();
   const resumed = await opened;
@@ -346,7 +354,7 @@ test('legacy page and folder bookmarks at the same URL stay independent', async 
   await resumed.goto(site.nextChapter);
   await scrollPage(resumed, 1750);
   await expect.poll(() => bookmarks(popup)).toMatchObject([
-    first, { title: 'Second', url: site.nextChapter, scrollY: 1750 },
+    { ...first, scrollY: 650 }, { title: 'Second', url: site.nextChapter, scrollY: 1750 },
   ]);
 
   await popup.getByRole('button', { name: 'Actions for Second' }).click();
@@ -355,7 +363,7 @@ test('legacy page and folder bookmarks at the same URL stay independent', async 
   await popup.getByRole('textbox', { name: 'Bookmark title' }).press('Enter');
   await popup.getByRole('button', { name: 'Actions for Folder' }).click();
   await popup.getByRole('button', { name: 'Delete' }).click();
-  await expect.poll(() => bookmarks(popup)).toMatchObject([first]);
+  await expect.poll(() => bookmarks(popup)).toMatchObject([{ ...first, scrollY: 650 }]);
 });
 
 test('a client-side route change saves progress on both bookmarks', async ({ popup, context, site }) => {

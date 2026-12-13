@@ -65,7 +65,7 @@ document.addEventListener('DOMContentLoaded', () => {
       favIcon.className = 'favicon';
       listItem.appendChild(favIcon);
 
-      const key = bookmarkKey(bookmark);
+      const { id } = bookmark;
       const link = document.createElement('a');
       link.href = bookmark.url;
       link.textContent = bookmark.title;
@@ -77,7 +77,7 @@ document.addEventListener('DOMContentLoaded', () => {
           // The active tab can predate installation or block content scripts.
           await chrome.tabs.sendMessage(tab.id, { type: 'flush' }).catch(() => {});
         }
-        runCommand({ type: 'resume', key });
+        runCommand({ type: 'resume', id });
       });
 
       const editInput = document.createElement('input');
@@ -104,7 +104,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const deleteButton = document.createElement('button');
       deleteButton.textContent = 'Delete';
       deleteButton.addEventListener('click', () => {
-        runCommand({ type: 'delete', key }, 'Bookmark deleted!');
+        runCommand({ type: 'delete', id }, 'Bookmark deleted!');
       });
 
       contextMenu.appendChild(editButton);
@@ -128,7 +128,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const newTitle = editInput.value.trim();
         editInput.value = newTitle || bookmark.title;
         if (newTitle && newTitle !== bookmark.title) {
-          runCommand({ type: 'rename', key, title: newTitle }, 'Bookmark updated!');
+          runCommand({ type: 'rename', id, title: newTitle }, 'Bookmark updated!');
         }
         link.classList.remove('hidden');
         editInput.classList.add('hidden');
@@ -148,16 +148,13 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   };
 
-  const loadInitialData = () => {
-    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-      const currentTab = tabs[0];
-      chrome.storage.local.get(['bookmarks'], (result) => {
-        setState({
-          bookmarks: result.bookmarks || [],
-          currentTab: currentTab,
-        });
-      });
-    });
+  const loadInitialData = async () => {
+    try {
+      const [currentTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      setState({ currentTab, bookmarks: await readBookmarks() });
+    } catch {
+      showNotification('Could not load bookmarks. Reopen BookMarker and try again.');
+    }
   };
 
   const runCommand = async (command, success) => {
