@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "BookMarker – Save Scroll Position & Resume Reading",
-  "version": "2.1",
-  "description": "Save your scroll position on long articles, documentation and web novels. Close the tab and resume reading where you left off.",
+  "name": "Save Scroll Position & Resume Reading – BookMarker",
+  "version": "2.1.1",
+  "description": "Remember your reading position, save pages for later and track your progress through articles, web novels and online books.",
   "permissions": [
     "storage",
     "tabs",

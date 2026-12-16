@@ -1,6 +1,6 @@
 # BookMarker privacy policy
 
-Updated 14 December 2026. This policy covers BookMarker 1.0, 2.0 and 2.1.
+Updated 16 December 2026. This policy covers BookMarker 1.0, 2.0 and all 2.1 releases.
 
 BookMarker saves your place in a page so you can pick up where you left off. Bookmarks stay on your device by default. I don't receive your bookmarks, reading positions or browsing history.
 
