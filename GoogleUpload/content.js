@@ -161,16 +161,15 @@ window.addEventListener('pageshow', () => {
 });
 
 window.addEventListener('load', async () => {
-  await pendingResume;
-  loading.abort();
-  if (readerScrolled) return;
-
-  // A native fragment jump can continue after load, including on reload.
+  // Chrome can restore the previous offset after a fragment jump while takeResume is pending.
   if (!readerInput && location.hash && document.querySelector(':target')) {
     finishHistoryRestore();
     historyRestore = watchReaderInput(finishHistoryRestore);
   }
 
+  await pendingResume;
+  loading.abort();
+  if (readerScrolled) return;
   if (!Number.isFinite(selected?.scrollY) || location.href !== selected.url) return;
   cancelPendingScroll();
   const restore = () => {
