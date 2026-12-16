@@ -1,11 +1,11 @@
-# BookMarker 2.1 store submission
+# BookMarker 2.1.1 store submission
 
-Use the [existing Chrome Web Store item](https://chromewebstore.google.com/detail/idplfcdllpmnoffakkpbobggbamjhamk). This package and its screenshots describe 2.1. Leave an earlier pending review in place.
+Use the [existing Chrome Web Store item](https://chromewebstore.google.com/detail/idplfcdllpmnoffakkpbobggbamjhamk). Version 2.1.1 changes the title, summary and store description. Keep the 2.1 screenshots and privacy disclosures. Leave an earlier pending review in place.
 
 1. Confirm the [public policy](https://luca.lowndes.net/notes/BookMarkerPrivacyPolicy) matches [the policy for this release](../PrivacyPolicy.md), including optional sync and paragraph matching.
 2. Check the packaged extension in a clean profile and verify sync and deletion in two test profiles connected to the same Google account. Keep a local backup. Use sample bookmarks.
-3. In the existing item’s Package tab, upload a ZIP containing the contents of GoogleUpload with manifest.json at the root. The manifest supplies the title and summary. Paste [the plain-text description](description.txt) and upload the five RGB PNGs in [screenshots](screenshots) in numbered order. Each image is 1280 × 800 and shows the working extension with sample reading material.
-4. Update the Privacy tab before requesting review. Check disclosures for web history, user activity and website content against the policy. Explain that sync is optional and uses Chrome’s sync storage. Include the context menu permission. There is no remote code.
+3. In the existing item’s Package tab, upload a ZIP containing the contents of GoogleUpload with manifest.json at the root. The manifest supplies the title and summary. Paste [the plain-text description](description.txt) and check the five [screenshots](screenshots) in numbered order.
+4. On the Privacy tab, check the disclosures for web history, user activity and website content against the policy. Confirm the permission justifications still match the package.
 5. Check all fields and the public policy, then submit the complete update for review. Confirm the version and publication mode shown by the dashboard.
 
 ## Suggested single purpose

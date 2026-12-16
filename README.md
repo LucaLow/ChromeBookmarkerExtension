@@ -1,8 +1,8 @@
-# BookMarker – Save Scroll Position & Resume Reading
+# Save Scroll Position & Resume Reading – BookMarker
 
 [Get BookMarker in the Chrome Web Store](https://chromewebstore.google.com/detail/idplfcdllpmnoffakkpbobggbamjhamk?utm_source=github&utm_medium=referral&utm_campaign=bookmarker_21)
 
-This checkout contains version 2.1. The version available in the store may differ.
+This checkout contains version 2.1.1. The version available in the store may differ.
 
 ## Save and resume
 
