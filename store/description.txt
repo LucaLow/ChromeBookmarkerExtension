@@ -1,10 +1,14 @@
-Need to close a tab halfway through an article? Open BookMarker and choose Save this page. When you’re ready to resume reading, open BookMarker again and click the title under Continue reading. The page opens in a new tab at your saved scroll position.
+Save your scroll position in a long article, close the tab and continue reading where you left off. Open BookMarker and choose Save this page. To resume reading, click the title under Continue reading. The page opens in a new tab at your saved spot.
 
-How do I save my place to read later?
+Keep a reading list in BookMarker
 
-Save each article, tutorial or documentation page once. Your bookmark updates when you stop scrolling. The percentage shows your reading progress on that page. Search by title, chapter or site to find an older bookmark.
+Save each article, tutorial or documentation page once. Search your list by title, chapter or site to find something you saved to read later.
 
 You can also save a page with a right-click or a keyboard shortcut. Press Alt+Shift+S on Windows and Linux or Option+Shift+S on Mac.
+
+Use BookMarker as a reading tracker
+
+The percentage beside a title shows how far you’ve scrolled down that page. It updates when you stop scrolling. If you go back from 60% to 40% to reread a section, BookMarker remembers 40%.
 
 Follow a web novel across chapters
 
