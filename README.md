@@ -15,6 +15,12 @@ Right-click a page for either save option. The default page shortcut is **Alt+Sh
 
 Search by title, chapter or site. Use the three dots to rename or delete one entry. **Clear All** asks before removing the library.
 
+## Reading guides
+
+* [Keep a reading list in Chrome](https://luca.lowndes.net/notes/reading-list-in-chrome)
+* [Use BookMarker as a reading tracker](https://luca.lowndes.net/notes/reading-tracker-for-chrome)
+* [Continue reading on another computer](https://luca.lowndes.net/notes/continue-reading-in-chrome)
+
 ## What counts as a page or book
 
 * A new page bookmark keeps query parameters and treats section fragments as positions within one page. Articles under the same folder can have separate bookmarks.
